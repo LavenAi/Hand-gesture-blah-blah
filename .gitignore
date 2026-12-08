@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Cloned Hugging Face model weights (fetched via `make clone-model`)
+models/mediapipe-gesture-recognizer/
+
+# Generated inference outputs
+outputs/

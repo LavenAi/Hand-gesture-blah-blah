@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hand Gesture Studio — MediaPipe ONNX Recognizer</title>
+  <meta
+    name="description"
+    content="Run anira-project/mediapipe-gesture-recognizer directly in your browser using ONNX Runtime Web with live webcam tracking, 21-point hand skeleton landmarks, and image upload."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <h1>Hand Gesture Studio</h1>
+        <p class="brand-sub">
+          Client-side 4-stage ONNX inference ·
+          <a
+            href="https://huggingface.co/anira-project/mediapipe-gesture-recognizer"
+            target="_blank"
+            rel="noopener noreferrer"
+          >anira-project/mediapipe-gesture-recognizer</a>
+        </p>
+      </div>
+      <div id="model-status" class="status-bar" data-state="loading" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="model-status-text" class="status-text">Initializing…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Column: Live Camera / Image Stage -->
+    <section class="stage-column" aria-label="Camera and image viewport">
+      <div class="toolbar">
+        <div class="action-group">
+          <button id="btn-camera" type="button" class="btn btn-primary" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M23 7l-7 5 7 5V7z" />
+              <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+            </svg>
+            <span class="btn-camera-label">Start Camera</span>
+          </button>
+
+          <button id="btn-upload" type="button" class="btn" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Upload Image</span>
+          </button>
+          <input id="file-input" type="file" accept="image/*" class="sr-only" />
+        </div>
+
+        <div class="toggle-group">
+          <label class="toggle-label">
+            <input id="chk-skeleton" type="checkbox" checked />
+            Skeleton
+          </label>
+          <label class="toggle-label">
+            <input id="chk-roi" type="checkbox" checked />
+            ROI Box
+          </label>
+          <label class="toggle-label">
+            <input id="chk-mirror" type="checkbox" checked />
+            Mirror Camera
+          </label>
+        </div>
+      </div>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+      <div id="viewport-shell" class="viewport-shell">
+        <video id="webcam-video" playsinline muted hidden></video>
+        <canvas id="output-canvas" aria-label="Hand gesture detection preview"></canvas>
+
+        <div id="viewport-empty" class="viewport-empty">
+          <p class="viewport-empty-title">Start your webcam or drop an image here</p>
+          <p class="viewport-empty-hint">
+            All inference runs locally in your browser via ONNX Runtime Web — frames never leave your PC.
+          </p>
+        </div>
+
+        <div id="load-overlay" class="load-overlay">
+          <div id="load-overlay-label" class="load-overlay-label">Downloading MediaPipe ONNX models…</div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+          <div id="load-overlay-detail" class="load-overlay-detail">0.0 / 16.0 MB</div>
+        </div>
+      </div>
+
+      <div class="telemetry-strip" aria-label="Inference performance telemetry">
+        <div class="telemetry-items">
+          <span class="telemetry-item">Inference: <strong id="stat-latency">—</strong></span>
+          <span class="telemetry-item">Rate: <strong id="stat-fps">—</strong></span>
+          <span class="telemetry-item">Hands: <strong id="stat-hands">0</strong></span>
+        </div>
+        <span class="telemetry-item">Runtime: <strong id="stat-backend">WASM</strong></span>
+      </div>
+
+      <div class="samples-section">
+        <div class="section-header">
+          <h2 class="section-title">Quick Test Samples</h2>
+          <span class="section-hint">Click any sample or drag an image onto the viewport</span>
+        </div>
+        <div id="sample-strip" class="sample-strip"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Prediction Inspector & Controls -->
+    <aside class="inspector-column" aria-label="Gesture prediction inspector">
+      <div class="panel primary-result">
+        <div class="section-header">
+          <h2 class="section-title">Detected Gesture</h2>
+        </div>
+
+        <div id="hand-tabs" class="hand-tabs" hidden></div>
+
+        <div class="gesture-hero">
+          <div class="gesture-hero-main">
+            <div id="gesture-emoji" class="gesture-emoji" aria-hidden="true">—</div>
+            <div>
+              <p id="gesture-name" class="gesture-name">Waiting for models…</p>
+              <p id="gesture-meta" class="gesture-meta">Loading 4 ONNX sessions</p>
+            </div>
+          </div>
+          <span id="gesture-score-pill" class="gesture-score-pill">0%</span>
+        </div>
+
+        <div id="score-list" class="score-list" aria-label="All 8 gesture class probabilities"></div>
+      </div>
+
+      <div class="panel controls-list">
+        <div class="section-header">
+          <h2 class="section-title">Pipeline Settings</h2>
+        </div>
+
+        <div class="control-row">
+          <div class="control-header">
+            <label for="range-max-hands">Max Hands</label>
+            <output id="out-max-hands" for="range-max-hands">4</output>
+          </div>
+          <input id="range-max-hands" type="range" min="1" max="4" step="1" value="4" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-header">
+            <label for="range-det-conf">Detection Confidence</label>
+            <output id="out-det-conf" for="range-det-conf">0.50</output>
+          </div>
+          <input id="range-det-conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-header">
+            <label for="range-gesture-conf">Gesture Threshold</label>
+            <output id="out-gesture-conf" for="range-gesture-conf">0.50</output>
+          </div>
+          <input id="range-gesture-conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
+        </div>
+
+        <div class="control-row">
+          <div class="control-header">
+            <label for="select-backend">Execution Provider</label>
+          </div>
+          <select id="select-backend" disabled>
+            <option value="wasm" selected>WebAssembly (WASM · Universal)</option>
+            <option value="webgpu">WebGPU (Hardware Accelerated)</option>
+          </select>
+        </div>
+
+        <p class="pipeline-note">
+          Runs <code>hand_detector</code> → <code>hand_landmarks_detector</code> →
+          <code>gesture_embedder</code> → <code>canned_gesture_classifier</code> locally in your
+          browser. Nothing is uploaded to any server.
+        </p>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
