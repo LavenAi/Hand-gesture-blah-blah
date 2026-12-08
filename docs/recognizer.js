@@ -605,10 +605,12 @@ export class WebGestureRecognizer {
       const wx = new Float32Array(NUM_LANDMARKS);
       const wy = new Float32Array(NUM_LANDMARKS);
       const wz = new Float32Array(NUM_LANDMARKS);
+      const worldLandmarks = new Array(NUM_LANDMARKS);
       for (let i = 0; i < NUM_LANDMARKS; i++) {
         wx[i] = rawWorld[i * 3];
         wy[i] = rawWorld[i * 3 + 1];
         wz[i] = rawWorld[i * 3 + 2];
+        worldLandmarks[i] = [wx[i], wy[i], wz[i]];
       }
 
       // Stage 3: Gesture embedding
@@ -645,6 +647,8 @@ export class WebGestureRecognizer {
         detectionScore,
         landmarksNorm,
         landmarksPx,
+        worldLandmarks,
+        embedding: Float32Array.from(embeddingTensor.data),
         roiCornersPx,
       });
     }

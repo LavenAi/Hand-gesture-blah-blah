@@ -1,9 +1,12 @@
+import { soundCues } from "./audio.js";
+import { LearnSession, RPS_MOVES, ReflexGame, RpsGame, detectRpsMove } from "./games.js";
 import {
   DEFAULT_HF_BASE_URL,
   GESTURE_LABELS,
   HAND_CONNECTIONS,
   WebGestureRecognizer,
 } from "./recognizer.js";
+import { SIGN_CATALOG } from "./signs.js";
 
 const GESTURE_META = {
   None: { label: "No Gesture", emoji: "✋" },
@@ -26,42 +29,107 @@ const SAMPLES = [
   { id: "right_hands", title: "Two Hands", src: "samples/right_hands.jpg" },
 ];
 
-// DOM elements
 const els = {
+  // Header
+  modeTabs: document.querySelectorAll(".mode-tab"),
+  btnMute: document.getElementById("btn-mute"),
+  iconSoundOn: document.getElementById("icon-sound-on"),
+  iconSoundOff: document.getElementById("icon-sound-off"),
   statusBar: document.getElementById("model-status"),
   statusText: document.getElementById("model-status-text"),
-  loadOverlay: document.getElementById("load-overlay"),
-  loadLabel: document.getElementById("load-overlay-label"),
-  loadDetail: document.getElementById("load-overlay-detail"),
-  progressFill: document.getElementById("progress-fill"),
-  errorBanner: document.getElementById("error-banner"),
 
+  // Stage & Toolbar
   btnCamera: document.getElementById("btn-camera"),
   btnUpload: document.getElementById("btn-upload"),
   fileInput: document.getElementById("file-input"),
   chkSkeleton: document.getElementById("chk-skeleton"),
   chkRoi: document.getElementById("chk-roi"),
   chkMirror: document.getElementById("chk-mirror"),
+  errorBanner: document.getElementById("error-banner"),
 
   viewportShell: document.getElementById("viewport-shell"),
   viewportEmpty: document.getElementById("viewport-empty"),
   canvas: document.getElementById("output-canvas"),
   video: document.getElementById("webcam-video"),
+  stageHud: document.getElementById("stage-hud"),
+  stageHudLeft: document.getElementById("stage-hud-left"),
+  stageHudRight: document.getElementById("stage-hud-right"),
+  stageCenterBanner: document.getElementById("stage-center-banner"),
+  stageCountdownBadge: document.getElementById("stage-countdown-badge"),
+  stageHoldTrack: document.getElementById("stage-hold-track"),
+  stageHoldFill: document.getElementById("stage-hold-fill"),
+
+  loadOverlay: document.getElementById("load-overlay"),
+  loadLabel: document.getElementById("load-overlay-label"),
+  loadDetail: document.getElementById("load-overlay-detail"),
+  progressFill: document.getElementById("progress-fill"),
 
   statLatency: document.getElementById("stat-latency"),
   statFps: document.getElementById("stat-fps"),
   statHands: document.getElementById("stat-hands"),
   statBackend: document.getElementById("stat-backend"),
-
   sampleStrip: document.getElementById("sample-strip"),
 
+  // Mode Panes
+  paneLearn: document.getElementById("pane-learn"),
+  paneArcade: document.getElementById("pane-arcade"),
+  paneSandbox: document.getElementById("pane-sandbox"),
+
+  // Learn Mode
+  btnLearnReset: document.getElementById("btn-learn-reset"),
+  learnMasteredCount: document.getElementById("learn-mastered-count"),
+  learnStreak: document.getElementById("learn-streak"),
+  learnProgressFill: document.getElementById("learn-progress-fill"),
+  learnEmoji: document.getElementById("learn-emoji"),
+  learnCategory: document.getElementById("learn-category"),
+  learnTitle: document.getElementById("learn-title"),
+  learnInstruction: document.getElementById("learn-instruction"),
+  fingerGrid: document.getElementById("finger-grid"),
+  coachFeedback: document.getElementById("coach-feedback"),
+  learnHoldFill: document.getElementById("learn-hold-fill"),
+  btnLearnPrev: document.getElementById("btn-learn-prev"),
+  btnLearnSample: document.getElementById("btn-learn-sample"),
+  btnLearnNext: document.getElementById("btn-learn-next"),
+  signPickerGrid: document.getElementById("sign-picker-grid"),
+
+  // Arcade Mode
+  subBtns: document.querySelectorAll(".submode-btn"),
+  arcadeReflex: document.getElementById("arcade-reflex"),
+  arcadeRps: document.getElementById("arcade-rps"),
+
+  // Reflex
+  reflexScore: document.getElementById("reflex-score"),
+  reflexTime: document.getElementById("reflex-time"),
+  reflexBest: document.getElementById("reflex-best"),
+  reflexEmoji: document.getElementById("reflex-emoji"),
+  reflexStreak: document.getElementById("reflex-streak"),
+  reflexTargetTitle: document.getElementById("reflex-target-title"),
+  reflexTargetHint: document.getElementById("reflex-target-hint"),
+  reflexHoldFill: document.getElementById("reflex-hold-fill"),
+  reflexSummary: document.getElementById("reflex-summary"),
+  btnReflexStart: document.getElementById("btn-reflex-start"),
+  btnReflexSkip: document.getElementById("btn-reflex-skip"),
+
+  // RPS
+  rpsWins: document.getElementById("rps-wins"),
+  rpsDraws: document.getElementById("rps-draws"),
+  rpsLosses: document.getElementById("rps-losses"),
+  rpsPlayerEmoji: document.getElementById("rps-player-emoji"),
+  rpsPlayerName: document.getElementById("rps-player-name"),
+  rpsAiEmoji: document.getElementById("rps-ai-emoji"),
+  rpsAiName: document.getElementById("rps-ai-name"),
+  rpsOutcome: document.getElementById("rps-outcome"),
+  btnRpsPlay: document.getElementById("btn-rps-play"),
+  btnRpsShoot: document.getElementById("btn-rps-shoot"),
+  btnRpsReset: document.getElementById("btn-rps-reset"),
+
+  // Sandbox Mode
   handTabs: document.getElementById("hand-tabs"),
   gestureEmoji: document.getElementById("gesture-emoji"),
   gestureName: document.getElementById("gesture-name"),
   gestureMeta: document.getElementById("gesture-meta"),
   gestureScorePill: document.getElementById("gesture-score-pill"),
   scoreList: document.getElementById("score-list"),
-
   rangeMaxHands: document.getElementById("range-max-hands"),
   outMaxHands: document.getElementById("out-max-hands"),
   rangeDetConf: document.getElementById("range-det-conf"),
@@ -76,19 +144,27 @@ const captureCanvas = document.createElement("canvas");
 const captureCtx = captureCanvas.getContext("2d", { willReadFrequently: true });
 
 const recognizer = new WebGestureRecognizer();
+const learn = new LearnSession({ holdMs: 650 });
+const reflex = new ReflexGame({ durationMs: 45000, holdMs: 320 });
+const rps = new RpsGame();
 
 const state = {
   ready: false,
+  mode: "learn", // learn | arcade | sandbox
+  arcadeSub: "reflex", // reflex | rps
   cameraActive: false,
   mediaStream: null,
   rafId: null,
+  timerIntervalId: null,
+  autoAdvanceTimer: null,
   inferring: false,
   lastFrameImageData: null,
   lastHands: [],
   selectedHandIdx: 0,
   activeSampleId: null,
   fpsEma: 0,
-  lastTickMs: 0,
+  lastFrameTimeMs: 0,
+  lastTimerTickMs: 0,
 };
 
 function getOptions() {
@@ -114,6 +190,10 @@ function setStatus(kind, text) {
   els.statusBar.dataset.state = kind;
   els.statusText.textContent = text;
 }
+
+/* ============================================================================
+ * UI Builders
+ * ========================================================================== */
 
 function buildScoreRows() {
   els.scoreList.innerHTML = "";
@@ -165,12 +245,43 @@ function buildSampleButtons() {
   }
 }
 
+function buildSignPicker() {
+  els.signPickerGrid.innerHTML = "";
+  SIGN_CATALOG.forEach((sign, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sign-pick-btn";
+    btn.id = `pick-sign-${sign.id}`;
+    btn.dataset.index = String(idx);
+
+    const label = document.createElement("span");
+    label.textContent = `${sign.emoji} ${sign.shortName}`;
+
+    const check = document.createElement("span");
+    check.className = "sign-pick-check";
+    check.textContent = learn.mastered.has(sign.id) ? "✓" : "";
+
+    btn.append(label, check);
+    btn.addEventListener("click", () => {
+      clearTimeout(state.autoAdvanceTimer);
+      learn.selectSign(idx);
+      renderLearnTarget();
+      evaluateActiveMode(state.lastHands, 0, performance.now(), { isStatic: !state.cameraActive });
+    });
+    els.signPickerGrid.appendChild(btn);
+  });
+}
+
 function setActiveSampleButton(sampleId) {
   state.activeSampleId = sampleId;
   for (const btn of els.sampleStrip.querySelectorAll(".sample-btn")) {
     btn.classList.toggle("active", btn.dataset.sampleId === sampleId);
   }
 }
+
+/* ============================================================================
+ * Canvas Rendering
+ * ========================================================================== */
 
 function renderCanvas(sourceImageData, hands) {
   if (!sourceImageData) return;
@@ -188,7 +299,6 @@ function renderCanvas(sourceImageData, hands) {
   hands.forEach((hand, idx) => {
     const color = HAND_COLORS[idx % HAND_COLORS.length];
 
-    // Rotated ROI polygon
     if (showRoi) {
       ctx.save();
       ctx.strokeStyle = color;
@@ -204,7 +314,6 @@ function renderCanvas(sourceImageData, hands) {
       ctx.restore();
     }
 
-    // 21-keypoint hand skeleton
     if (showSkeleton) {
       ctx.save();
       ctx.strokeStyle = color;
@@ -233,48 +342,243 @@ function renderCanvas(sourceImageData, hands) {
       ctx.restore();
     }
 
-    // Floating gesture badge
-    let minX = Infinity;
-    let minY = Infinity;
-    for (const [x, y] of hand.landmarksPx) {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
+    // Show clean gesture badge on canvas in Sandbox mode (or when gesture is recognized)
+    if (state.mode === "sandbox" || hand.gesture !== "None") {
+      let minX = Infinity;
+      let minY = Infinity;
+      for (const [x, y] of hand.landmarksPx) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+      }
+
+      const displayName = GESTURE_META[hand.gesture]?.label || hand.gesture;
+      const badgeText = `${hand.handedness} · ${displayName} (${Math.round(
+        hand.gestureScore * 100
+      )}%)`;
+      const fontSize = Math.round(13 * scaleFactor);
+      ctx.save();
+      ctx.font = `600 ${fontSize}px "Instrument Sans", sans-serif`;
+      const metrics = ctx.measureText(badgeText);
+      const padX = 8 * scaleFactor;
+      const padY = 5 * scaleFactor;
+      const boxW = metrics.width + padX * 2;
+      const boxH = fontSize + padY * 2;
+      const bx = Math.max(8, Math.min(width - boxW - 8, minX));
+      const by = Math.max(8, minY - boxH - 10 * scaleFactor);
+
+      ctx.fillStyle = "rgba(21, 24, 28, 0.84)";
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 6 * scaleFactor);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5 * scaleFactor;
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badgeText, bx + padX, by + boxH * 0.5 + 0.5);
+      ctx.restore();
     }
-
-    const displayName = GESTURE_META[hand.gesture]?.label || hand.gesture;
-    const badgeText = `${hand.handedness} · ${displayName} (${Math.round(
-      hand.gestureScore * 100
-    )}%)`;
-    const fontSize = Math.round(13 * scaleFactor);
-    ctx.save();
-    ctx.font = `600 ${fontSize}px "Instrument Sans", sans-serif`;
-    const metrics = ctx.measureText(badgeText);
-    const padX = 8 * scaleFactor;
-    const padY = 5 * scaleFactor;
-    const boxW = metrics.width + padX * 2;
-    const boxH = fontSize + padY * 2;
-    const bx = Math.max(8, Math.min(width - boxW - 8, minX));
-    const by = Math.max(8, minY - boxH - 10 * scaleFactor);
-
-    ctx.fillStyle = "rgba(21, 24, 28, 0.86)";
-    ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 6 * scaleFactor);
-    ctx.fill();
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5 * scaleFactor;
-    ctx.stroke();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.textBaseline = "middle";
-    ctx.fillText(badgeText, bx + padX, by + boxH * 0.5 + 0.5);
-    ctx.restore();
   });
 }
 
-function updateInspector(hands) {
-  els.statHands.textContent = String(hands.length);
+/* ============================================================================
+ * Mode Renderers
+ * ========================================================================== */
 
+function renderLearnTarget() {
+  const sign = learn.currentSign;
+  els.learnEmoji.textContent = sign.emoji;
+  els.learnCategory.textContent = sign.category;
+  els.learnTitle.textContent = sign.title;
+  els.learnInstruction.textContent = sign.instruction;
+
+  els.learnMasteredCount.textContent = `${learn.mastered.size} / ${SIGN_CATALOG.length}`;
+  els.learnStreak.textContent = String(learn.streak);
+  els.learnProgressFill.style.width = `${(learn.mastered.size / SIGN_CATALOG.length) * 100}%`;
+
+  if (sign.sampleId) {
+    els.btnLearnSample.hidden = false;
+    els.btnLearnSample.dataset.sampleId = sign.sampleId;
+  } else {
+    els.btnLearnSample.hidden = true;
+  }
+
+  for (const btn of els.signPickerGrid.querySelectorAll(".sign-pick-btn")) {
+    const idx = Number(btn.dataset.index);
+    const s = SIGN_CATALOG[idx];
+    btn.classList.toggle("active", idx === learn.signIndex);
+    btn.querySelector(".sign-pick-check").textContent = learn.mastered.has(s.id) ? "✓" : "";
+  }
+}
+
+function renderLearnEvaluation(res) {
+  els.fingerGrid.innerHTML = "";
+  for (const ch of res.evaluation.checks) {
+    const chip = document.createElement("div");
+    chip.className = "finger-chip";
+    chip.dataset.state = ch.state;
+
+    const icon = document.createElement("span");
+    icon.className = "finger-chip-icon";
+    icon.textContent =
+      ch.state === "pass" ? "✓" : ch.state === "fail" ? "✗" : ch.state === "optional" ? "•" : "—";
+
+    const label = document.createElement("span");
+    label.textContent = ch.label;
+
+    chip.append(icon, label);
+    els.fingerGrid.appendChild(chip);
+  }
+
+  const pct = Math.round(res.holdProgress * 100);
+  els.learnHoldFill.style.width = `${pct}%`;
+
+  if (res.justMastered) {
+    soundCues.success();
+    renderLearnTarget();
+    els.coachFeedback.dataset.state = "match";
+    els.coachFeedback.textContent = `✓ Mastered ${res.sign.shortName}!`;
+    if (state.cameraActive) {
+      clearTimeout(state.autoAdvanceTimer);
+      state.autoAdvanceTimer = setTimeout(() => {
+        if (state.mode === "learn" && state.cameraActive) {
+          learn.next();
+          renderLearnTarget();
+        }
+      }, 950);
+    }
+  } else if (res.evaluation.matched) {
+    els.coachFeedback.dataset.state = "match";
+    els.coachFeedback.textContent =
+      res.holdProgress >= 1 ? `✓ Matched ${res.sign.shortName}` : "Great form — hold steady…";
+  } else {
+    els.coachFeedback.dataset.state = "idle";
+    els.coachFeedback.textContent = res.evaluation.hint;
+  }
+
+  // Stage bottom hold meter
+  els.stageHoldTrack.hidden = false;
+  els.stageHoldFill.style.width = `${pct}%`;
+  els.stageHud.hidden = !state.cameraActive;
+  if (state.cameraActive) {
+    els.stageHudLeft.textContent = `${res.sign.emoji} Practice: ${res.sign.title}`;
+    els.stageHudRight.textContent = `${res.masteredCount}/${res.totalSigns} mastered`;
+  }
+  els.stageCenterBanner.hidden = true;
+}
+
+function renderReflexUi(res = null) {
+  els.reflexScore.textContent = String(reflex.score);
+  els.reflexTime.textContent = `${(reflex.remainingMs / 1000).toFixed(1)}s`;
+  els.reflexBest.textContent = String(reflex.bestScore);
+
+  const pct = res ? Math.round((res.holdProgress || 0) * 100) : 0;
+  els.reflexHoldFill.style.width = `${pct}%`;
+
+  if (reflex.phase === "playing") {
+    els.reflexEmoji.textContent = reflex.target.emoji;
+    els.reflexStreak.textContent = `Streak ${reflex.streak} · x${reflex.multiplier} Multiplier`;
+    els.reflexTargetTitle.textContent = reflex.target.shortName;
+    els.reflexTargetHint.textContent = reflex.target.instruction;
+    els.reflexSummary.hidden = true;
+    els.btnReflexStart.textContent = "Stop Blitz";
+    els.btnReflexStart.classList.remove("btn-primary");
+    els.btnReflexStart.classList.add("btn-danger");
+    els.btnReflexSkip.disabled = false;
+
+    els.stageHud.hidden = false;
+    els.stageHudLeft.textContent = `Show: ${reflex.target.emoji} ${reflex.target.shortName}`;
+    els.stageHudRight.textContent = `${(reflex.remainingMs / 1000).toFixed(1)}s · ${reflex.score} pts (x${reflex.multiplier})`;
+    els.stageHoldTrack.hidden = false;
+    els.stageHoldFill.style.width = `${pct}%`;
+    els.stageCenterBanner.hidden = true;
+  } else {
+    els.btnReflexStart.textContent = reflex.phase === "finished" ? "Play Again (45s)" : "Start 45s Blitz";
+    els.btnReflexStart.classList.remove("btn-danger");
+    els.btnReflexStart.classList.add("btn-primary");
+    els.btnReflexSkip.disabled = true;
+    els.stageHud.hidden = true;
+    els.stageHoldTrack.hidden = true;
+    els.stageCenterBanner.hidden = true;
+
+    if (reflex.phase === "finished") {
+      els.reflexEmoji.textContent = "🏆";
+      els.reflexStreak.textContent = `Round Complete · Best ${reflex.bestScore}`;
+      els.reflexTargetTitle.textContent = `${reflex.score} Points`;
+      els.reflexTargetHint.textContent = "Hit Play Again to beat your score.";
+      const avg = reflex.avgReactionMs ? ` · Avg ${reflex.avgReactionMs} ms` : "";
+      els.reflexSummary.textContent = `Matched ${reflex.hits} signs · Best streak ${reflex.bestStreak}${avg}`;
+      els.reflexSummary.hidden = false;
+    } else {
+      els.reflexEmoji.textContent = "⚡";
+      els.reflexStreak.textContent = `45s Blitz · Best ${reflex.bestScore}`;
+      els.reflexTargetTitle.textContent = "Ready to Play";
+      els.reflexTargetHint.textContent =
+        "Start your camera (or click samples) and hit Start 45s Blitz to match gestures fast.";
+      els.reflexSummary.hidden = true;
+    }
+  }
+}
+
+function renderRpsUi(liveMove = null) {
+  els.rpsWins.textContent = String(rps.stats.wins);
+  els.rpsDraws.textContent = String(rps.stats.draws);
+  els.rpsLosses.textContent = String(rps.stats.losses);
+
+  if (rps.phase === "countdown") {
+    const sec = Math.max(1, Math.ceil(rps.countdownMs / 1000));
+    els.rpsPlayerEmoji.textContent = liveMove ? liveMove.emoji : "✋";
+    els.rpsPlayerName.textContent = liveMove ? `${liveMove.label} (ready)` : "Hold a move…";
+    els.rpsAiEmoji.textContent = "🤖";
+    els.rpsAiName.textContent = "Choosing…";
+    els.rpsOutcome.dataset.outcome = "idle";
+    els.rpsOutcome.textContent = `Get ready… ${sec}`;
+    els.btnRpsPlay.disabled = true;
+
+    els.stageHud.hidden = false;
+    els.stageHudLeft.textContent = liveMove
+      ? `Detected: ${liveMove.emoji} ${liveMove.label}`
+      : "Show Rock ✊, Paper 🖐️, or Scissors ✌️";
+    els.stageHudRight.textContent = "Rock · Paper · Scissors";
+    els.stageCenterBanner.hidden = false;
+    els.stageCountdownBadge.textContent = String(sec);
+    els.stageHoldTrack.hidden = true;
+  } else if (rps.phase === "result") {
+    els.rpsPlayerEmoji.textContent = rps.playerMove ? rps.playerMove.emoji : "❓";
+    els.rpsPlayerName.textContent = rps.playerMove ? rps.playerMove.label : "No valid move";
+    els.rpsAiEmoji.textContent = rps.aiMove ? rps.aiMove.emoji : "🤖";
+    els.rpsAiName.textContent = rps.aiMove ? rps.aiMove.label : "Waiting";
+    els.rpsOutcome.dataset.outcome = rps.outcome === "none" ? "idle" : rps.outcome;
+
+    if (rps.outcome === "win") {
+      els.rpsOutcome.textContent = `You Win! ${rps.playerMove.label} beats ${rps.aiMove.label}`;
+    } else if (rps.outcome === "lose") {
+      els.rpsOutcome.textContent = `AI Wins! ${rps.aiMove.label} beats ${rps.playerMove.label}`;
+    } else if (rps.outcome === "draw") {
+      els.rpsOutcome.textContent = `Draw! Both chose ${rps.aiMove.label}`;
+    } else {
+      els.rpsOutcome.textContent = "No Rock, Paper, or Scissors hand detected — try again!";
+    }
+    els.btnRpsPlay.disabled = !state.ready;
+    els.stageHud.hidden = true;
+    els.stageCenterBanner.hidden = true;
+    els.stageHoldTrack.hidden = true;
+  } else {
+    els.rpsPlayerEmoji.textContent = liveMove ? liveMove.emoji : "❓";
+    els.rpsPlayerName.textContent = liveMove ? `${liveMove.label} detected` : "Show a move";
+    els.rpsAiEmoji.textContent = "🤖";
+    els.rpsAiName.textContent = "Waiting";
+    els.rpsOutcome.dataset.outcome = "idle";
+    els.rpsOutcome.textContent = "Hold Rock, Paper, or Scissors and start a round";
+    els.btnRpsPlay.disabled = !state.ready;
+    els.stageHud.hidden = true;
+    els.stageCenterBanner.hidden = true;
+    els.stageHoldTrack.hidden = true;
+  }
+}
+
+function updateSandboxInspector(hands) {
   if (hands.length === 0) {
     els.handTabs.hidden = true;
     els.gestureEmoji.textContent = "—";
@@ -303,7 +607,7 @@ function updateInspector(hands) {
       btn.textContent = `Hand ${i + 1} (${h.handedness})`;
       btn.addEventListener("click", () => {
         state.selectedHandIdx = i;
-        updateInspector(state.lastHands);
+        updateSandboxInspector(state.lastHands);
       });
       els.handTabs.appendChild(btn);
     });
@@ -332,6 +636,118 @@ function updateInspector(hands) {
   }
 }
 
+function evaluateActiveMode(hands, dtMs, nowMs, { isStatic = false } = {}) {
+  els.statHands.textContent = String(hands.length);
+  updateSandboxInspector(hands);
+
+  if (state.mode === "learn") {
+    const res = learn.update(hands, dtMs, { isStatic });
+    renderLearnEvaluation(res);
+  } else if (state.mode === "arcade") {
+    if (state.arcadeSub === "reflex") {
+      const res = reflex.update(hands, dtMs, nowMs, { isStatic });
+      if (res.scored) soundCues.success();
+      if (res.finished) soundCues.win();
+      renderReflexUi(res);
+    } else {
+      const res = rps.update(hands, dtMs);
+      if (res.ticked) soundCues.tick();
+      if (res.resolved) {
+        if (res.outcome === "win") soundCues.win();
+        else if (res.outcome === "lose") soundCues.lose();
+        else soundCues.draw();
+      }
+      renderRpsUi(res.liveMove);
+    }
+  } else {
+    els.stageHud.hidden = true;
+    els.stageCenterBanner.hidden = true;
+    els.stageHoldTrack.hidden = true;
+  }
+}
+
+/* ============================================================================
+ * Mode Switching & Timer Heartbeat (keeps countdowns smooth even without webcam)
+ * ========================================================================== */
+
+function ensureTimerLoop() {
+  if (state.timerIntervalId !== null) return;
+  state.lastTimerTickMs = performance.now();
+  state.timerIntervalId = setInterval(() => {
+    const now = performance.now();
+    const dt = now - state.lastTimerTickMs;
+    state.lastTimerTickMs = now;
+
+    if (state.mode === "arcade" && state.arcadeSub === "reflex" && reflex.phase === "playing") {
+      if (!state.cameraActive) {
+        const res = reflex.update(state.lastHands, dt, now, { isStatic: false });
+        if (res.scored) soundCues.success();
+        if (res.finished) soundCues.win();
+        renderReflexUi(res);
+      }
+    } else if (state.mode === "arcade" && state.arcadeSub === "rps" && rps.phase === "countdown") {
+      if (!state.cameraActive) {
+        const res = rps.update(state.lastHands, dt);
+        if (res.ticked) soundCues.tick();
+        if (res.resolved) {
+          if (res.outcome === "win") soundCues.win();
+          else if (res.outcome === "lose") soundCues.lose();
+          else soundCues.draw();
+        }
+        renderRpsUi(res.liveMove);
+      }
+    }
+  }, 80);
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  clearTimeout(state.autoAdvanceTimer);
+  if (mode !== "arcade" && reflex.phase === "playing") {
+    reflex.stop();
+  }
+
+  for (const tab of els.modeTabs) {
+    tab.classList.toggle("active", tab.dataset.mode === mode);
+  }
+  els.paneLearn.hidden = mode !== "learn";
+  els.paneArcade.hidden = mode !== "arcade";
+  els.paneSandbox.hidden = mode !== "sandbox";
+
+  if (mode === "learn") {
+    renderLearnTarget();
+  } else if (mode === "arcade") {
+    renderReflexUi();
+    renderRpsUi(detectRpsMove(state.lastHands));
+  }
+
+  if (state.lastFrameImageData) {
+    renderCanvas(state.lastFrameImageData, state.lastHands);
+    evaluateActiveMode(state.lastHands, 0, performance.now(), { isStatic: !state.cameraActive });
+  }
+}
+
+function setArcadeSub(sub) {
+  state.arcadeSub = sub;
+  if (sub !== "reflex" && reflex.phase === "playing") {
+    reflex.stop();
+  }
+  for (const btn of els.subBtns) {
+    btn.classList.toggle("active", btn.dataset.sub === sub);
+  }
+  els.arcadeReflex.hidden = sub !== "reflex";
+  els.arcadeRps.hidden = sub !== "rps";
+  if (sub === "reflex") {
+    renderReflexUi();
+  } else {
+    renderRpsUi(detectRpsMove(state.lastHands));
+  }
+}
+
+/* ============================================================================
+ * Image / Sample / Camera Pipeline
+ * ========================================================================== */
+
 async function runOnStaticImageData(imageData) {
   if (!state.ready || !imageData) return;
   els.viewportEmpty.hidden = true;
@@ -345,7 +761,7 @@ async function runOnStaticImageData(imageData) {
   els.statLatency.textContent = `${elapsed.toFixed(1)} ms`;
   els.statFps.textContent = "—";
   renderCanvas(imageData, hands);
-  updateInspector(hands);
+  evaluateActiveMode(hands, 0, performance.now(), { isStatic: true });
 }
 
 function imageElementToImageData(imgEl) {
@@ -411,6 +827,7 @@ async function loadUploadedFile(file) {
 function stopCamera() {
   if (!state.cameraActive) return;
   state.cameraActive = false;
+  clearTimeout(state.autoAdvanceTimer);
   if (state.rafId !== null) {
     cancelAnimationFrame(state.rafId);
     state.rafId = null;
@@ -432,7 +849,7 @@ async function startCamera() {
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showError(
-      "Webcam access is unavailable in this browser context. Open this page over HTTPS (e.g., GitHub Pages) or localhost."
+      "Webcam access is unavailable in this browser context. Open this page over HTTPS (GitHub Pages) or localhost."
     );
     return;
   }
@@ -452,7 +869,7 @@ async function startCamera() {
 
     state.cameraActive = true;
     state.fpsEma = 0;
-    state.lastTickMs = performance.now();
+    state.lastFrameTimeMs = performance.now();
     setActiveSampleButton(null);
     els.viewportEmpty.hidden = true;
     els.btnCamera.classList.remove("btn-primary");
@@ -506,8 +923,8 @@ async function processCameraFrame() {
 
       if (state.cameraActive) {
         const now = performance.now();
-        const dt = now - state.lastTickMs;
-        state.lastTickMs = now;
+        const dt = Math.min(250, Math.max(0, now - state.lastFrameTimeMs));
+        state.lastFrameTimeMs = now;
         if (dt > 0) {
           const instantFps = 1000 / dt;
           state.fpsEma = state.fpsEma === 0 ? instantFps : state.fpsEma * 0.8 + instantFps * 0.2;
@@ -517,7 +934,7 @@ async function processCameraFrame() {
         els.statLatency.textContent = `${elapsed.toFixed(1)} ms`;
         els.statFps.textContent = `${state.fpsEma.toFixed(1)} fps`;
         renderCanvas(imageData, hands);
-        updateInspector(hands);
+        evaluateActiveMode(hands, dt, now, { isStatic: false });
       }
     }
   } catch (err) {
@@ -556,9 +973,7 @@ async function switchBackend(provider) {
       await runOnStaticImageData(state.lastFrameImageData);
     }
   } catch (err) {
-    showError(
-      `${provider.toUpperCase()} failed (${err.message}). Falling back to WASM.`
-    );
+    showError(`${provider.toUpperCase()} failed (${err.message}). Falling back to WASM.`);
     els.selectBackend.value = "wasm";
     await recognizer.initSessions("wasm");
     state.ready = true;
@@ -568,7 +983,27 @@ async function switchBackend(provider) {
   }
 }
 
+/* ============================================================================
+ * Event Wiring
+ * ========================================================================== */
+
 function wireEvents() {
+  for (const tab of els.modeTabs) {
+    tab.addEventListener("click", () => setMode(tab.dataset.mode));
+  }
+
+  for (const btn of els.subBtns) {
+    btn.addEventListener("click", () => setArcadeSub(btn.dataset.sub));
+  }
+
+  els.btnMute.addEventListener("click", () => {
+    soundCues.muted = !soundCues.muted;
+    els.btnMute.setAttribute("aria-pressed", String(soundCues.muted));
+    els.iconSoundOn.hidden = soundCues.muted;
+    els.iconSoundOff.hidden = !soundCues.muted;
+  });
+
+  // Camera & Upload
   els.btnCamera.addEventListener("click", () => {
     if (state.cameraActive) stopCamera();
     else startCamera();
@@ -581,7 +1016,6 @@ function wireEvents() {
     e.target.value = "";
   });
 
-  // Drag & drop onto viewport
   els.viewportShell.addEventListener("dragover", (e) => {
     e.preventDefault();
     els.viewportShell.classList.add("drag-over");
@@ -596,7 +1030,6 @@ function wireEvents() {
     if (file) loadUploadedFile(file);
   });
 
-  // Instant visual overlay toggles
   for (const chk of [els.chkSkeleton, els.chkRoi]) {
     chk.addEventListener("change", () => {
       if (!state.cameraActive && state.lastFrameImageData) {
@@ -605,7 +1038,72 @@ function wireEvents() {
     });
   }
 
-  // Sensitivity controls
+  // Learn Mode controls
+  els.btnLearnPrev.addEventListener("click", () => {
+    clearTimeout(state.autoAdvanceTimer);
+    learn.prev();
+    renderLearnTarget();
+    evaluateActiveMode(state.lastHands, 0, performance.now(), { isStatic: !state.cameraActive });
+  });
+
+  els.btnLearnNext.addEventListener("click", () => {
+    clearTimeout(state.autoAdvanceTimer);
+    learn.next();
+    renderLearnTarget();
+    evaluateActiveMode(state.lastHands, 0, performance.now(), { isStatic: !state.cameraActive });
+  });
+
+  els.btnLearnSample.addEventListener("click", () => {
+    const sample = SAMPLES.find((s) => s.id === els.btnLearnSample.dataset.sampleId);
+    if (sample) loadSample(sample);
+  });
+
+  els.btnLearnReset.addEventListener("click", () => {
+    clearTimeout(state.autoAdvanceTimer);
+    learn.resetProgress();
+    renderLearnTarget();
+    evaluateActiveMode(state.lastHands, 0, performance.now(), { isStatic: !state.cameraActive });
+  });
+
+  // Reflex Blitz controls
+  els.btnReflexStart.addEventListener("click", () => {
+    if (reflex.phase === "playing") {
+      reflex.stop();
+      renderReflexUi();
+    } else {
+      reflex.start(performance.now());
+      soundCues.tick();
+      renderReflexUi();
+    }
+  });
+
+  els.btnReflexSkip.addEventListener("click", () => {
+    reflex.skip(performance.now());
+    soundCues.tick();
+    renderReflexUi();
+  });
+
+  // Rock-Paper-Scissors controls
+  els.btnRpsPlay.addEventListener("click", () => {
+    rps.startRound();
+    soundCues.tick();
+    renderRpsUi(detectRpsMove(state.lastHands));
+  });
+
+  els.btnRpsShoot.addEventListener("click", () => {
+    const outcome = rps.resolve(state.lastHands);
+    if (outcome === "win") soundCues.win();
+    else if (outcome === "lose") soundCues.lose();
+    else soundCues.draw();
+    renderRpsUi(detectRpsMove(state.lastHands));
+  });
+
+  els.btnRpsReset.addEventListener("click", () => {
+    rps.resetStats();
+    renderRpsUi(detectRpsMove(state.lastHands));
+  });
+
+  // Sandbox Settings
   const onParamChange = () => {
     els.outMaxHands.textContent = els.rangeMaxHands.value;
     els.outDetConf.textContent = Number(els.rangeDetConf.value).toFixed(2);
@@ -623,10 +1121,19 @@ function wireEvents() {
   });
 }
 
+/* ============================================================================
+ * Bootstrap
+ * ========================================================================== */
+
 async function bootstrap() {
   buildScoreRows();
   buildSampleButtons();
+  buildSignPicker();
+  renderLearnTarget();
+  renderReflexUi();
+  renderRpsUi();
   wireEvents();
+  ensureTimerLoop();
 
   if (!("gpu" in navigator)) {
     const webgpuOpt = els.selectBackend.querySelector('option[value="webgpu"]');
@@ -670,6 +1177,9 @@ async function bootstrap() {
     els.btnCamera.disabled = false;
     els.btnUpload.disabled = false;
     els.selectBackend.disabled = false;
+    els.btnReflexStart.disabled = false;
+    els.btnRpsPlay.disabled = false;
+    els.btnRpsShoot.disabled = false;
     for (const btn of els.sampleStrip.querySelectorAll(".sample-btn")) {
       btn.disabled = false;
     }
@@ -677,7 +1187,7 @@ async function bootstrap() {
     els.statBackend.textContent = "WASM";
     setStatus("ready", "4 models ready · WASM");
 
-    // Immediately demonstrate on the first sample image
+    // Demonstrate immediately with the Victory sample (matches ASL V!)
     await loadSample(SAMPLES[0]);
   } catch (err) {
     els.loadOverlay.hidden = true;

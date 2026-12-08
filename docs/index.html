@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hand Gesture Studio — MediaPipe ONNX Recognizer</title>
+  <title>Hand Gesture Studio — Sign Coach &amp; Webcam Arcade</title>
   <meta
     name="description"
-    content="Run anira-project/mediapipe-gesture-recognizer directly in your browser using ONNX Runtime Web with live webcam tracking, 21-point hand skeleton landmarks, and image upload."
+    content="Interactive browser Sign-Language Practice Coach and Webcam Gesture Arcade powered client-side by anira-project/mediapipe-gesture-recognizer ONNX models."
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,7 +23,7 @@
       <div class="brand">
         <h1>Hand Gesture Studio</h1>
         <p class="brand-sub">
-          Client-side 4-stage ONNX inference ·
+          On-device ONNX inference ·
           <a
             href="https://huggingface.co/anira-project/mediapipe-gesture-recognizer"
             target="_blank"
@@ -31,15 +31,50 @@
           >anira-project/mediapipe-gesture-recognizer</a>
         </p>
       </div>
-      <div id="model-status" class="status-bar" data-state="loading" role="status" aria-live="polite">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span id="model-status-text" class="status-text">Initializing…</span>
+
+      <nav class="mode-nav" aria-label="Application mode">
+        <button id="mode-learn" type="button" class="mode-tab active" data-mode="learn">
+          Learn Signs
+        </button>
+        <button id="mode-arcade" type="button" class="mode-tab" data-mode="arcade">
+          Arcade Games
+        </button>
+        <button id="mode-sandbox" type="button" class="mode-tab" data-mode="sandbox">
+          Sandbox
+        </button>
+      </nav>
+
+      <div class="header-right">
+        <button
+          id="btn-mute"
+          type="button"
+          class="icon-btn"
+          title="Toggle sound effects"
+          aria-label="Toggle sound effects"
+          aria-pressed="false"
+        >
+          <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <svg id="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+        </button>
+
+        <div id="model-status" class="status-bar" data-state="loading" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="model-status-text" class="status-text">Initializing…</span>
+        </div>
       </div>
     </div>
   </header>
 
   <main class="workspace">
-    <!-- Left Column: Live Camera / Image Stage -->
+    <!-- Left Column: Shared Live Camera / Image Stage -->
     <section class="stage-column" aria-label="Camera and image viewport">
       <div class="toolbar">
         <div class="action-group">
@@ -68,7 +103,7 @@
             Skeleton
           </label>
           <label class="toggle-label">
-            <input id="chk-roi" type="checkbox" checked />
+            <input id="chk-roi" type="checkbox" />
             ROI Box
           </label>
           <label class="toggle-label">
@@ -84,8 +119,22 @@
         <video id="webcam-video" playsinline muted hidden></video>
         <canvas id="output-canvas" aria-label="Hand gesture detection preview"></canvas>
 
+        <!-- Contextual HUD overlay for active challenges -->
+        <div id="stage-hud" class="stage-hud" hidden>
+          <div id="stage-hud-left" class="hud-chip"></div>
+          <div id="stage-hud-right" class="hud-chip hud-chip-mono"></div>
+        </div>
+
+        <div id="stage-center-banner" class="stage-center-banner" hidden>
+          <div id="stage-countdown-badge" class="countdown-badge">3</div>
+        </div>
+
+        <div id="stage-hold-track" class="stage-hold-track" hidden>
+          <div id="stage-hold-fill" class="stage-hold-fill"></div>
+        </div>
+
         <div id="viewport-empty" class="viewport-empty">
-          <p class="viewport-empty-title">Start your webcam or drop an image here</p>
+          <p class="viewport-empty-title">Start your webcam or pick a sample below</p>
           <p class="viewport-empty-hint">
             All inference runs locally in your browser via ONNX Runtime Web — frames never leave your PC.
           </p>
@@ -118,73 +167,246 @@
       </div>
     </section>
 
-    <!-- Right Column: Prediction Inspector & Controls -->
-    <aside class="inspector-column" aria-label="Gesture prediction inspector">
-      <div class="panel primary-result">
-        <div class="section-header">
-          <h2 class="section-title">Detected Gesture</h2>
-        </div>
+    <!-- Right Column: Mode-Specific Panel -->
+    <aside class="inspector-column" aria-label="Mode controls and feedback">
 
-        <div id="hand-tabs" class="hand-tabs" hidden></div>
+      <!-- MODE 1: LEARN SIGN-LANGUAGE COACH -->
+      <div id="pane-learn" class="mode-pane">
+        <div class="panel">
+          <div class="section-header">
+            <h2 class="section-title">Sign Practice Coach</h2>
+            <button id="btn-learn-reset" type="button" class="btn btn-sm btn-ghost">Reset</button>
+          </div>
 
-        <div class="gesture-hero">
-          <div class="gesture-hero-main">
-            <div id="gesture-emoji" class="gesture-emoji" aria-hidden="true">—</div>
+          <div class="learn-progress-row">
+            <span>Mastered <strong id="learn-mastered-count">0 / 10</strong></span>
+            <span>Streak <strong id="learn-streak">0</strong></span>
+          </div>
+          <div class="progress-bar-light">
+            <div id="learn-progress-fill" class="progress-bar-light-fill"></div>
+          </div>
+
+          <div class="sign-target-header">
+            <div id="learn-emoji" class="sign-emoji-box" aria-hidden="true">✌️</div>
             <div>
-              <p id="gesture-name" class="gesture-name">Waiting for models…</p>
-              <p id="gesture-meta" class="gesture-meta">Loading 4 ONNX sessions</p>
+              <div id="learn-category" class="sign-category">ASL Letter</div>
+              <h3 id="learn-title" class="sign-title">ASL V · Victory</h3>
+              <p id="learn-instruction" class="sign-instruction">
+                Extend your index and middle fingers in a V; curl ring and pinky.
+              </p>
             </div>
           </div>
-          <span id="gesture-score-pill" class="gesture-score-pill">0%</span>
+
+          <div id="finger-grid" class="finger-grid" aria-label="Per-finger posture checklist"></div>
+
+          <div id="coach-feedback" class="coach-feedback" data-state="idle">
+            Show one hand clearly to the camera
+          </div>
+
+          <div class="hold-meter" aria-label="Hold steady progress">
+            <div id="learn-hold-fill" class="hold-meter-fill"></div>
+          </div>
+
+          <div class="nav-row">
+            <button id="btn-learn-prev" type="button" class="btn btn-sm">← Previous</button>
+            <button id="btn-learn-sample" type="button" class="btn btn-sm btn-ghost" hidden>
+              Try Sample
+            </button>
+            <button id="btn-learn-next" type="button" class="btn btn-sm btn-primary">Next Sign →</button>
+          </div>
         </div>
 
-        <div id="score-list" class="score-list" aria-label="All 8 gesture class probabilities"></div>
+        <div class="panel">
+          <div class="section-header">
+            <h2 class="section-title">Sign Catalog (10)</h2>
+            <span class="section-hint">Click to practice any sign</span>
+          </div>
+          <div id="sign-picker-grid" class="sign-picker-grid"></div>
+        </div>
       </div>
 
-      <div class="panel controls-list">
-        <div class="section-header">
-          <h2 class="section-title">Pipeline Settings</h2>
-        </div>
-
-        <div class="control-row">
-          <div class="control-header">
-            <label for="range-max-hands">Max Hands</label>
-            <output id="out-max-hands" for="range-max-hands">4</output>
+      <!-- MODE 2: ARCADE GAMES -->
+      <div id="pane-arcade" class="mode-pane" hidden>
+        <div class="panel">
+          <div class="section-header">
+            <h2 class="section-title">Webcam Arcade</h2>
           </div>
-          <input id="range-max-hands" type="range" min="1" max="4" step="1" value="4" />
-        </div>
 
-        <div class="control-row">
-          <div class="control-header">
-            <label for="range-det-conf">Detection Confidence</label>
-            <output id="out-det-conf" for="range-det-conf">0.50</output>
+          <div class="submode-switch" role="tablist" aria-label="Arcade game selection">
+            <button id="sub-reflex" type="button" class="submode-btn active" data-sub="reflex">
+              Gesture Reflex
+            </button>
+            <button id="sub-rps" type="button" class="submode-btn" data-sub="rps">
+              Rock · Paper · Scissors
+            </button>
           </div>
-          <input id="range-det-conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
-        </div>
 
-        <div class="control-row">
-          <div class="control-header">
-            <label for="range-gesture-conf">Gesture Threshold</label>
-            <output id="out-gesture-conf" for="range-gesture-conf">0.50</output>
+          <!-- Game A: Gesture Reflex Blitz -->
+          <div id="arcade-reflex" class="arcade-sub">
+            <div class="stat-grid">
+              <div class="stat-cell">
+                <span class="stat-cell-label">Score</span>
+                <span id="reflex-score" class="stat-cell-val">0</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-cell-label">Time</span>
+                <span id="reflex-time" class="stat-cell-val">45.0s</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-cell-label">Best</span>
+                <span id="reflex-best" class="stat-cell-val">0</span>
+              </div>
+            </div>
+
+            <div class="reflex-prompt">
+              <div id="reflex-emoji" class="sign-emoji-box" aria-hidden="true">⚡</div>
+              <div>
+                <div id="reflex-streak" class="sign-category">45s Blitz · x1 Multiplier</div>
+                <h3 id="reflex-target-title" class="sign-title">Ready to Play</h3>
+                <p id="reflex-target-hint" class="sign-instruction">
+                  Start your camera and hit Start Blitz to match gestures as fast as you can.
+                </p>
+              </div>
+            </div>
+
+            <div class="hold-meter">
+              <div id="reflex-hold-fill" class="hold-meter-fill"></div>
+            </div>
+
+            <div id="reflex-summary" class="reflex-summary" hidden></div>
+
+            <div class="arcade-actions">
+              <button id="btn-reflex-start" type="button" class="btn btn-primary" disabled>
+                Start 45s Blitz
+              </button>
+              <button id="btn-reflex-skip" type="button" class="btn" disabled>
+                Skip
+              </button>
+            </div>
           </div>
-          <input id="range-gesture-conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
-        </div>
 
-        <div class="control-row">
-          <div class="control-header">
-            <label for="select-backend">Execution Provider</label>
+          <!-- Game B: Rock-Paper-Scissors vs AI -->
+          <div id="arcade-rps" class="arcade-sub" hidden>
+            <div class="stat-grid">
+              <div class="stat-cell">
+                <span class="stat-cell-label">Wins</span>
+                <span id="rps-wins" class="stat-cell-val">0</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-cell-label">Draws</span>
+                <span id="rps-draws" class="stat-cell-val">0</span>
+              </div>
+              <div class="stat-cell">
+                <span class="stat-cell-label">Losses</span>
+                <span id="rps-losses" class="stat-cell-val">0</span>
+              </div>
+            </div>
+
+            <div class="rps-arena">
+              <div class="rps-side">
+                <span class="rps-side-label">You</span>
+                <span id="rps-player-emoji" class="rps-move-emoji" aria-hidden="true">❓</span>
+                <span id="rps-player-name" class="rps-move-name">Show a move</span>
+              </div>
+              <span class="rps-vs">VS</span>
+              <div class="rps-side">
+                <span class="rps-side-label">AI</span>
+                <span id="rps-ai-emoji" class="rps-move-emoji" aria-hidden="true">🤖</span>
+                <span id="rps-ai-name" class="rps-move-name">Waiting</span>
+              </div>
+            </div>
+
+            <div id="rps-outcome" class="rps-outcome" data-outcome="idle">
+              Hold Rock, Paper, or Scissors and start a round
+            </div>
+
+            <div class="arcade-actions">
+              <button id="btn-rps-play" type="button" class="btn btn-primary" disabled>
+                Play Round (3-2-1)
+              </button>
+              <button id="btn-rps-shoot" type="button" class="btn" disabled>
+                Shoot Now
+              </button>
+              <button id="btn-rps-reset" type="button" class="btn btn-ghost btn-sm">
+                Reset
+              </button>
+            </div>
+
+            <p class="rps-legend">
+              ✊ Closed Fist = Rock · 🖐️ Open Palm = Paper · ✌️ Victory = Scissors
+            </p>
           </div>
-          <select id="select-backend" disabled>
-            <option value="wasm" selected>WebAssembly (WASM · Universal)</option>
-            <option value="webgpu">WebGPU (Hardware Accelerated)</option>
-          </select>
+        </div>
+      </div>
+
+      <!-- MODE 3: SANDBOX (RAW INSPECTOR & SETTINGS) -->
+      <div id="pane-sandbox" class="mode-pane" hidden>
+        <div class="panel primary-result">
+          <div class="section-header">
+            <h2 class="section-title">Detected Gesture</h2>
+          </div>
+
+          <div id="hand-tabs" class="hand-tabs" hidden></div>
+
+          <div class="gesture-hero">
+            <div class="gesture-hero-main">
+              <div id="gesture-emoji" class="gesture-emoji" aria-hidden="true">—</div>
+              <div>
+                <p id="gesture-name" class="gesture-name">Waiting for models…</p>
+                <p id="gesture-meta" class="gesture-meta">Loading 4 ONNX sessions</p>
+              </div>
+            </div>
+            <span id="gesture-score-pill" class="gesture-score-pill">0%</span>
+          </div>
+
+          <div id="score-list" class="score-list" aria-label="All 8 gesture class probabilities"></div>
         </div>
 
-        <p class="pipeline-note">
-          Runs <code>hand_detector</code> → <code>hand_landmarks_detector</code> →
-          <code>gesture_embedder</code> → <code>canned_gesture_classifier</code> locally in your
-          browser. Nothing is uploaded to any server.
-        </p>
+        <div class="panel controls-list">
+          <div class="section-header">
+            <h2 class="section-title">Pipeline Settings</h2>
+          </div>
+
+          <div class="control-row">
+            <div class="control-header">
+              <label for="range-max-hands">Max Hands</label>
+              <output id="out-max-hands" for="range-max-hands">4</output>
+            </div>
+            <input id="range-max-hands" type="range" min="1" max="4" step="1" value="4" />
+          </div>
+
+          <div class="control-row">
+            <div class="control-header">
+              <label for="range-det-conf">Detection Confidence</label>
+              <output id="out-det-conf" for="range-det-conf">0.50</output>
+            </div>
+            <input id="range-det-conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
+          </div>
+
+          <div class="control-row">
+            <div class="control-header">
+              <label for="range-gesture-conf">Gesture Threshold</label>
+              <output id="out-gesture-conf" for="range-gesture-conf">0.50</output>
+            </div>
+            <input id="range-gesture-conf" type="range" min="0.1" max="0.9" step="0.05" value="0.5" />
+          </div>
+
+          <div class="control-row">
+            <div class="control-header">
+              <label for="select-backend">Execution Provider</label>
+            </div>
+            <select id="select-backend" disabled>
+              <option value="wasm" selected>WebAssembly (WASM · Universal)</option>
+              <option value="webgpu">WebGPU (Hardware Accelerated)</option>
+            </select>
+          </div>
+
+          <p class="pipeline-note">
+            Runs <code>hand_detector</code> → <code>hand_landmarks_detector</code> →
+            <code>gesture_embedder</code> → <code>canned_gesture_classifier</code> locally in your
+            browser. Nothing is uploaded to any server.
+          </p>
+        </div>
       </div>
     </aside>
   </main>
