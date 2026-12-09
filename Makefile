@@ -5,23 +5,24 @@ INPUT ?= $(MODEL_DIR)/test
 OUTPUT_DIR ?= outputs
 
 .PHONY: help setup clone-model install run webcam web test clean \
-        seed-data prepare train export-web crisp-ml proposal
+        seed-data prepare train export-web crisp-ml proposal proposal-short
 
 help:
 	@echo "Core targets:"
-	@echo "  make setup         Clone MediaPipe ONNX weights and install Python deps"
-	@echo "  make run           Run Python inference on INPUT (default: bundled test images)"
-	@echo "  make webcam        Run live Python webcam inference (requires opencv-python)"
-	@echo "  make web           Serve the browser Hand Gesture Studio locally on port 8000"
-	@echo "  make test          Run full pytest verification suite"
+	@echo "  make setup          Clone MediaPipe ONNX weights and install Python deps"
+	@echo "  make run            Run Python inference on INPUT (default: bundled test images)"
+	@echo "  make webcam         Run live Python webcam inference (requires opencv-python)"
+	@echo "  make web            Serve the browser Hand Gesture Studio locally on port 8000"
+	@echo "  make test           Run full pytest verification suite"
 	@echo ""
 	@echo "CRISP-ML pipeline & report targets (Lao Sign Language):"
-	@echo "  make seed-data     Generate seed dataset in data/raw/seed_dataset.json"
-	@echo "  make prepare       Phase 3: validate, split, and augment data/raw/*.json -> data/processed/"
-	@echo "  make train         Phases 4-5: train/compare 4 models, generate charts, export ONNX"
-	@echo "  make export-web    Phase 6: copy trained lsl_classifier.onnx + metadata.json into docs/models/"
-	@echo "  make crisp-ml      Run full pipeline: prepare -> train -> export-web"
-	@echo "  make proposal      Regenerate NUOL Project Design Proposal .docx and figures"
+	@echo "  make seed-data      Generate seed dataset in data/raw/seed_dataset.json"
+	@echo "  make prepare        Phase 3: validate, split, and augment data/raw/*.json -> data/processed/"
+	@echo "  make train          Phases 4-5: train/compare 4 models, generate charts, export ONNX"
+	@echo "  make export-web     Phase 6: copy trained lsl_classifier.onnx + metadata.json into docs/models/"
+	@echo "  make crisp-ml       Run full pipeline: prepare -> train -> export-web"
+	@echo "  make proposal       Regenerate detailed NUOL Project Design Proposal .docx"
+	@echo "  make proposal-short Regenerate concise (3-4 lines/section) NUOL Proposal .docx"
 
 clone-model:
 	@if [ ! -d "$(MODEL_DIR)/onnx" ]; then \
@@ -56,6 +57,9 @@ crisp-ml: prepare train export-web
 
 proposal:
 	$(PYTHON) reports/generate_proposal_docx.py
+
+proposal-short:
+	PYTHONPATH=. $(PYTHON) reports/generate_proposal_short_docx.py
 
 run: clone-model
 	$(PYTHON) run.py "$(INPUT)" --model-dir "$(MODEL_DIR)" --output-dir "$(OUTPUT_DIR)"
