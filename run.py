@@ -90,6 +90,11 @@ def main() -> int:
         help="Path to cloned anira-project/mediapipe-gesture-recognizer directory.",
     )
     parser.add_argument(
+        "--custom-model",
+        default=None,
+        help="Optional directory containing custom-trained lsl_classifier.onnx and metadata.json.",
+    )
+    parser.add_argument(
         "--output-dir",
         default="outputs",
         help="Directory to write annotated output PNGs (pass empty string to disable).",
@@ -121,6 +126,7 @@ def main() -> int:
     t_load = time.perf_counter()
     recognizer = MediaPipeGestureRecognizer(
         model_dir=args.model_dir,
+        custom_model_dir=args.custom_model,
         max_hands=args.max_hands,
         min_detection_confidence=args.min_detection_confidence,
         min_presence_confidence=args.min_presence_confidence,

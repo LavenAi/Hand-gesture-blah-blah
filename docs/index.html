@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hand Gesture Studio — Sign Coach &amp; Webcam Arcade</title>
+  <title>Hand Gesture Studio — Lao Sign Language CRISP-ML &amp; Arcade</title>
   <meta
     name="description"
-    content="Interactive browser Sign-Language Practice Coach and Webcam Gesture Arcade powered client-side by anira-project/mediapipe-gesture-recognizer ONNX models."
+    content="Lao Sign Language (ພາສາມືລາວ) CRISP-ML Dataset Collector, Sign-Language Practice Coach, and Webcam Gesture Arcade powered client-side by ONNX Runtime Web."
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,7 +23,7 @@
       <div class="brand">
         <h1>Hand Gesture Studio</h1>
         <p class="brand-sub">
-          On-device ONNX inference ·
+          Lao Sign Language CRISP-ML ·
           <a
             href="https://huggingface.co/anira-project/mediapipe-gesture-recognizer"
             target="_blank"
@@ -33,6 +33,9 @@
       </div>
 
       <nav class="mode-nav" aria-label="Application mode">
+        <button id="mode-collect" type="button" class="mode-tab" data-mode="collect">
+          Collect LSL
+        </button>
         <button id="mode-learn" type="button" class="mode-tab active" data-mode="learn">
           Learn Signs
         </button>
@@ -119,7 +122,7 @@
         <video id="webcam-video" playsinline muted hidden></video>
         <canvas id="output-canvas" aria-label="Hand gesture detection preview"></canvas>
 
-        <!-- Contextual HUD overlay for active challenges -->
+        <!-- Contextual HUD overlay for active modes -->
         <div id="stage-hud" class="stage-hud" hidden>
           <div id="stage-hud-left" class="hud-chip"></div>
           <div id="stage-hud-right" class="hud-chip hud-chip-mono"></div>
@@ -169,6 +172,80 @@
 
     <!-- Right Column: Mode-Specific Panel -->
     <aside class="inspector-column" aria-label="Mode controls and feedback">
+
+      <!-- MODE 0: COLLECT LAO SIGN LANGUAGE (LSL) DATASET (CRISP-ML PHASE 2) -->
+      <div id="pane-collect" class="mode-pane" hidden>
+        <div class="panel">
+          <div class="section-header">
+            <h2 class="section-title">LSL Dataset Collector (ເກັບຂໍ້ມູນ)</h2>
+            <span id="collect-total-badge" class="section-hint">0 samples</span>
+          </div>
+
+          <div class="field-grid">
+            <div class="field-group">
+              <label for="input-signer-id">Signer ID</label>
+              <input id="input-signer-id" type="text" class="text-input" value="signer_01" placeholder="signer_01" />
+            </div>
+            <div class="field-group">
+              <label for="select-lsl-class">Target Lao Sign</label>
+              <select id="select-lsl-class" class="text-input"></select>
+            </div>
+          </div>
+
+          <div class="collect-actions">
+            <button id="btn-capture-one" type="button" class="btn btn-primary" disabled>
+              Capture 1 Frame
+            </button>
+            <button id="btn-capture-burst" type="button" class="btn" disabled>
+              Record Burst (30)
+            </button>
+          </div>
+
+          <div class="collect-secondary-actions">
+            <button id="btn-collect-undo" type="button" class="btn btn-sm">Undo Last</button>
+            <button id="btn-collect-clear-class" type="button" class="btn btn-sm">Clear Sign</button>
+            <label class="toggle-label" style="margin-left: auto;">
+              <input id="chk-collect-preview" type="checkbox" />
+              Test Live (k-NN)
+            </label>
+          </div>
+
+          <div id="collect-preview-box" class="collect-preview-box" hidden>
+            <div>
+              <div class="collect-preview-label">Live k-NN Preview</div>
+              <div id="collect-preview-pred" class="collect-preview-pred">Record ≥ 2 signs to test</div>
+            </div>
+            <span id="collect-preview-score" class="collect-preview-score">—</span>
+          </div>
+
+          <div class="add-class-row">
+            <input id="input-new-lao" type="text" class="text-input" placeholder="Lao (e.g. ມ)" />
+            <input id="input-new-roman" type="text" class="text-input" placeholder="English/ID (e.g. Mo)" />
+            <button id="btn-add-class" type="button" class="btn btn-sm">+ Add</button>
+          </div>
+
+          <div id="class-count-list" class="class-count-list" aria-label="Collected samples per sign"></div>
+
+          <div class="export-row">
+            <button id="btn-export-dataset" type="button" class="btn btn-primary btn-sm">
+              Export JSON
+            </button>
+            <button id="btn-import-dataset" type="button" class="btn btn-sm">
+              Import JSON
+            </button>
+            <button id="btn-collect-clear-all" type="button" class="btn btn-ghost btn-sm">
+              Clear All
+            </button>
+            <input id="dataset-file-input" type="file" accept="application/json,.json" class="sr-only" />
+          </div>
+
+          <p class="pipeline-note" style="margin-top: 12px;">
+            Saves only 192-d 3D landmark &amp; pose features (no raw photos). Drop the exported JSON
+            into <code>data/raw/</code> and run <code>make crisp-ml</code> to train, evaluate, and
+            export <code>lsl_classifier.onnx</code>.
+          </p>
+        </div>
+      </div>
 
       <!-- MODE 1: LEARN SIGN-LANGUAGE COACH -->
       <div id="pane-learn" class="mode-pane">
@@ -343,7 +420,7 @@
       <div id="pane-sandbox" class="mode-pane" hidden>
         <div class="panel primary-result">
           <div class="section-header">
-            <h2 class="section-title">Detected Gesture</h2>
+            <h2 id="sandbox-panel-title" class="section-title">Detected Gesture</h2>
           </div>
 
           <div id="hand-tabs" class="hand-tabs" hidden></div>
@@ -359,12 +436,26 @@
             <span id="gesture-score-pill" class="gesture-score-pill">0%</span>
           </div>
 
-          <div id="score-list" class="score-list" aria-label="All 8 gesture class probabilities"></div>
+          <div id="score-list" class="score-list" aria-label="Gesture class probabilities"></div>
         </div>
 
         <div class="panel controls-list">
           <div class="section-header">
-            <h2 class="section-title">Pipeline Settings</h2>
+            <h2 class="section-title">Classifier &amp; Pipeline Settings</h2>
+          </div>
+
+          <div class="control-row">
+            <div class="control-header">
+              <label for="select-classifier-head">Classifier Head</label>
+            </div>
+            <select id="select-classifier-head">
+              <option value="mediapipe" selected>MediaPipe Built-in (8 gestures)</option>
+              <option value="custom" disabled>Custom Trained LSL ONNX (not loaded)</option>
+            </select>
+          </div>
+
+          <div id="custom-model-badge" class="custom-model-badge" data-active="false">
+            No custom LSL ONNX model deployed yet
           </div>
 
           <div class="control-row">
@@ -403,8 +494,7 @@
 
           <p class="pipeline-note">
             Runs <code>hand_detector</code> → <code>hand_landmarks_detector</code> →
-            <code>gesture_embedder</code> → <code>canned_gesture_classifier</code> locally in your
-            browser. Nothing is uploaded to any server.
+            <code>gesture_embedder</code> → classifier locally in your browser.
           </p>
         </div>
       </div>

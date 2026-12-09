@@ -1,0 +1,402 @@
+{
+  "created_at": "2026-12-09T03:30:44.926587+00:00",
+  "dataset": {
+    "created_at": "2026-12-09T03:30:27.728409+00:00",
+    "source_files": [
+      "seed_dataset.json"
+    ],
+    "split_strategy": "stratified_shuffle",
+    "feature_dim": 192,
+    "num_classes": 5,
+    "labels": [
+      "lsl_a_fist",
+      "lsl_d_point",
+      "lsl_dee_thumb",
+      "lsl_sabaidee_palm",
+      "lsl_v_victory"
+    ],
+    "display_names": {
+      "lsl_a_fist": "ກ / Closed Fist",
+      "lsl_d_point": "ດ / Pointing Up",
+      "lsl_dee_thumb": "ດີ / Thumb Up",
+      "lsl_sabaidee_palm": "ສະບາຍດີ / Open Palm",
+      "lsl_v_victory": "ວ / Victory"
+    },
+    "num_signers": 4,
+    "signers": [
+      "signer_01",
+      "signer_02",
+      "signer_03",
+      "signer_04"
+    ],
+    "total_raw_samples": 180,
+    "train_raw_samples": 144,
+    "train_augmented_samples": 720,
+    "augment_factor": 4,
+    "test_samples": 36,
+    "class_distribution": {
+      "lsl_a_fist": 36,
+      "lsl_d_point": 36,
+      "lsl_dee_thumb": 36,
+      "lsl_sabaidee_palm": 36,
+      "lsl_v_victory": 36
+    }
+  },
+  "best_model": "MLP Neural Net",
+  "exported_onnx_model": "MLP Neural Net",
+  "onnx_export": {
+    "onnx_path": "artifacts/lsl_classifier/lsl_classifier.onnx",
+    "size_bytes": 135314,
+    "input_dim": 192,
+    "num_classes": 5,
+    "opset": 13,
+    "max_parity_diff": 1.1920928955078125e-07,
+    "onnx_avg_latency_ms": 0.0621
+  },
+  "models": {
+    "MLP Neural Net": {
+      "cv": {
+        "folds": 5,
+        "accuracy_mean": 1.0,
+        "accuracy_std": 0.0,
+        "f1_macro_mean": 1.0,
+        "f1_macro_std": 0.0
+      },
+      "train_seconds": 0.2662,
+      "test": {
+        "accuracy": 1.0,
+        "precision_macro": 1.0,
+        "recall_macro": 1.0,
+        "f1_macro": 1.0,
+        "avg_latency_ms": 0.5839,
+        "confusion_matrix": [
+          [
+            7,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            7,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            7
+          ]
+        ],
+        "per_class": {
+          "lsl_a_fist": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_d_point": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_dee_thumb": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_sabaidee_palm": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 8
+          },
+          "lsl_v_victory": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          }
+        }
+      }
+    },
+    "SVM (RBF)": {
+      "cv": {
+        "folds": 5,
+        "accuracy_mean": 1.0,
+        "accuracy_std": 0.0,
+        "f1_macro_mean": 1.0,
+        "f1_macro_std": 0.0
+      },
+      "train_seconds": 0.1242,
+      "test": {
+        "accuracy": 1.0,
+        "precision_macro": 1.0,
+        "recall_macro": 1.0,
+        "f1_macro": 1.0,
+        "avg_latency_ms": 2.583,
+        "confusion_matrix": [
+          [
+            7,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            7,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            7
+          ]
+        ],
+        "per_class": {
+          "lsl_a_fist": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_d_point": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_dee_thumb": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_sabaidee_palm": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 8
+          },
+          "lsl_v_victory": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          }
+        }
+      }
+    },
+    "Random Forest": {
+      "cv": {
+        "folds": 5,
+        "accuracy_mean": 1.0,
+        "accuracy_std": 0.0,
+        "f1_macro_mean": 1.0,
+        "f1_macro_std": 0.0
+      },
+      "train_seconds": 0.713,
+      "test": {
+        "accuracy": 1.0,
+        "precision_macro": 1.0,
+        "recall_macro": 1.0,
+        "f1_macro": 1.0,
+        "avg_latency_ms": 68.3895,
+        "confusion_matrix": [
+          [
+            7,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            7,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            7
+          ]
+        ],
+        "per_class": {
+          "lsl_a_fist": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_d_point": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_dee_thumb": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_sabaidee_palm": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 8
+          },
+          "lsl_v_victory": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          }
+        }
+      }
+    },
+    "k-NN (Cosine)": {
+      "cv": {
+        "folds": 5,
+        "accuracy_mean": 1.0,
+        "accuracy_std": 0.0,
+        "f1_macro_mean": 1.0,
+        "f1_macro_std": 0.0
+      },
+      "train_seconds": 0.0038,
+      "test": {
+        "accuracy": 1.0,
+        "precision_macro": 1.0,
+        "recall_macro": 1.0,
+        "f1_macro": 1.0,
+        "avg_latency_ms": 2.4484,
+        "confusion_matrix": [
+          [
+            7,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            7,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            7
+          ]
+        ],
+        "per_class": {
+          "lsl_a_fist": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_d_point": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_dee_thumb": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          },
+          "lsl_sabaidee_palm": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 8
+          },
+          "lsl_v_victory": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "support": 7
+          }
+        }
+      }
+    }
+  }
+}

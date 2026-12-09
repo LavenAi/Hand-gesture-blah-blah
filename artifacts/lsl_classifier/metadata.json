@@ -1,0 +1,27 @@
+{
+  "model_name": "Lao Sign Language MLP Classifier (CRISP-ML)",
+  "created_at": "2026-12-09T03:30:43.845030+00:00",
+  "feature_dim": 192,
+  "feature_layout": "128-d gesture_embedder + 63-d normalized world_landmarks + 1-d handedness",
+  "labels": [
+    "lsl_a_fist",
+    "lsl_d_point",
+    "lsl_dee_thumb",
+    "lsl_sabaidee_palm",
+    "lsl_v_victory"
+  ],
+  "display_names": {
+    "lsl_a_fist": "ກ / Closed Fist",
+    "lsl_d_point": "ດ / Pointing Up",
+    "lsl_dee_thumb": "ດີ / Thumb Up",
+    "lsl_sabaidee_palm": "ສະບາຍດີ / Open Palm",
+    "lsl_v_victory": "ວ / Victory"
+  },
+  "onnx_file": "lsl_classifier.onnx",
+  "metrics": {
+    "test_accuracy": 1.0,
+    "test_f1_macro": 1.0,
+    "cv_f1_macro_mean": 1.0,
+    "onnx_avg_latency_ms": 0.0621
+  }
+}

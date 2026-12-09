@@ -57,6 +57,7 @@ class HandResult:
     landmarks_px: np.ndarray     # (21, 2) pixel coordinates in source image
     world_landmarks: np.ndarray  # (21, 3) 3D world coordinates in meters
     roi_corners_px: np.ndarray   # (4, 2) rotated crop corners in frame pixels
+    embedding: np.ndarray        # (128,) pose embedding from gesture_embedder.onnx
 
     def to_dict(self) -> dict:
         return {
@@ -106,12 +107,15 @@ class MediaPipeGestureRecognizer:
         self,
         model_dir: Path | str = "models/mediapipe-gesture-recognizer",
         *,
+        custom_model_dir: Path | str | None = None,
         max_hands: int = 4,
         min_detection_confidence: float = 0.5,
         min_presence_confidence: float = 0.5,
         min_gesture_confidence: float = 0.5,
         providers: Sequence[str] | None = None,
     ) -> None:
+        import json
+
         self.model_dir = Path(model_dir)
         onnx_dir = self.model_dir / "onnx"
         if not onnx_dir.is_dir():
@@ -151,8 +155,29 @@ class MediaPipeGestureRecognizer:
         self._landmarks_in = self._landmarks.get_inputs()[0].name
         self._classifier_in = self._classifier.get_inputs()[0].name
 
+        # Optional custom trained LSL / gesture ONNX classifier (192-d feature input)
+        self._custom_classifier = None
+        self._custom_in = None
+        self._custom_labels: tuple[str, ...] = ()
+        if custom_model_dir is not None:
+            cdir = Path(custom_model_dir)
+            meta_path = cdir / "metadata.json"
+            model_path = cdir / "lsl_classifier.onnx"
+            if not meta_path.is_file() or not model_path.is_file():
+                raise FileNotFoundError(
+                    f"Custom model files not found in {cdir} (expected lsl_classifier.onnx and metadata.json)."
+                )
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self._custom_labels = tuple(meta["labels"])
+            self._custom_classifier = ort.InferenceSession(
+                str(model_path), sess_options=opts, providers=active_providers
+            )
+            self._custom_in = self._custom_classifier.get_inputs()[0].name
+
     def recognize(self, rgb_image: np.ndarray) -> list[HandResult]:
         """Run full 4-stage hand detection and gesture recognition on an RGB uint8 image (H, W, 3)."""
+        from .features import build_feature_vector
+
         if rgb_image.ndim != 3 or rgb_image.shape[2] != 3:
             raise ValueError(f"Expected RGB image with shape (H, W, 3), got {rgb_image.shape}")
 
@@ -229,12 +254,28 @@ class MediaPipeGestureRecognizer:
                     "world_hand": embed_world,
                 },
             )
+            emb_vec = embedding.reshape(-1).astype(np.float32)
 
-            # Stage 4: Canned gesture classification
-            (gesture_scores,) = self._classifier.run(None, {self._classifier_in: embedding})
-            gesture_label, gesture_score, all_scores = _classify_gesture(
-                gesture_scores, self.min_gesture_confidence
-            )
+            # Stage 4: Custom LSL ONNX classifier (if loaded) or MediaPipe canned classifier
+            if self._custom_classifier is not None:
+                feat = build_feature_vector(emb_vec, world_lm, handedness_right)[np.newaxis, :]
+                (probs_out,) = self._custom_classifier.run(None, {self._custom_in: feat})
+                probs = probs_out.reshape(-1).astype(np.float64)
+                all_scores = {
+                    label: float(probs[i]) for i, label in enumerate(self._custom_labels)
+                }
+                best_idx = int(np.argmax(probs))
+                gesture_score = float(probs[best_idx])
+                gesture_label = (
+                    self._custom_labels[best_idx]
+                    if gesture_score >= self.min_gesture_confidence
+                    else "None"
+                )
+            else:
+                (gesture_scores,) = self._classifier.run(None, {self._classifier_in: embedding})
+                gesture_label, gesture_score, all_scores = _classify_gesture(
+                    gesture_scores, self.min_gesture_confidence
+                )
 
             results.append(
                 HandResult(
@@ -249,6 +290,7 @@ class MediaPipeGestureRecognizer:
                     landmarks_px=pixels,
                     world_landmarks=world_lm,
                     roi_corners_px=roi_corners_px,
+                    embedding=emb_vec,
                 )
             )
 

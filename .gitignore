@@ -6,8 +6,9 @@ __pycache__/
 .venv/
 venv/
 
-# Cloned Hugging Face model weights (fetched via `make clone-model`)
+# Cloned Hugging Face base weights (fetched via `make clone-model`)
 models/mediapipe-gesture-recognizer/
 
-# Generated inference outputs
+# Generated processed arrays & ad-hoc annotated outputs
 outputs/
+data/processed/

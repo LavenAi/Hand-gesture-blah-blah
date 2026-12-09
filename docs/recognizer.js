@@ -399,6 +399,43 @@ async function fetchWithProgress(url, onChunk) {
   return combined;
 }
 
+export const FEATURE_DIM_192 = 192;
+
+/**
+ * Build canonical 192-d float32 feature vector matching `src/features.py`:
+ *   [0:128]   128-d MediaPipe gesture_embedder embedding
+ *   [128:191] 63-d wrist-centered, scale-normalized 3D world landmarks
+ *   [191]     1-d handedness_right score
+ */
+export function buildFeatureVector192(embedding, worldLandmarks, handednessRight) {
+  const out = new Float32Array(FEATURE_DIM_192);
+  for (let i = 0; i < 128; i++) {
+    out[i] = embedding[i];
+  }
+
+  const ox = worldLandmarks[0][0];
+  const oy = worldLandmarks[0][1];
+  const oz = worldLandmarks[0][2];
+  let maxNorm = 0;
+  const centered = new Float32Array(NUM_LANDMARKS * 3);
+  for (let i = 0; i < NUM_LANDMARKS; i++) {
+    const cx = worldLandmarks[i][0] - ox;
+    const cy = worldLandmarks[i][1] - oy;
+    const cz = worldLandmarks[i][2] - oz;
+    centered[i * 3] = cx;
+    centered[i * 3 + 1] = cy;
+    centered[i * 3 + 2] = cz;
+    const norm = Math.hypot(cx, cy, cz);
+    if (norm > maxNorm) maxNorm = norm;
+  }
+  const scale = maxNorm + 1e-5;
+  for (let i = 0; i < NUM_LANDMARKS * 3; i++) {
+    out[128 + i] = centered[i] / scale;
+  }
+  out[191] = handednessRight;
+  return out;
+}
+
 export class WebGestureRecognizer {
   constructor() {
     this.anchors = generateSsdAnchors();
@@ -407,6 +444,12 @@ export class WebGestureRecognizer {
     this.provider = "wasm";
     this.inputNames = {};
     this.outputNames = {};
+
+    // Optional custom trained LSL ONNX classifier (192-d input)
+    this.customSession = null;
+    this.customMeta = null;
+    this.customInputName = null;
+    this.customOutputName = null;
 
     // Pre-allocated typed buffers for zero-GC hot-path inference
     this.detectorBuf = new Float32Array(DETECTOR_INPUT_SIZE * DETECTOR_INPUT_SIZE * 3);
@@ -497,6 +540,47 @@ export class WebGestureRecognizer {
       embedding: embedder.outputNames[0],
       scores: classifier.outputNames[0],
     };
+  }
+
+  async loadCustomClassifier(onnxBytes, metadata) {
+    if (!window.ort) throw new Error("ONNX Runtime Web is not ready.");
+    if (!metadata || !Array.isArray(metadata.labels) || metadata.labels.length < 2) {
+      throw new Error("Invalid custom model metadata.json (missing labels).");
+    }
+    await this.clearCustomClassifier();
+    const session = await window.ort.InferenceSession.create(onnxBytes, {
+      executionProviders: ["wasm"],
+    });
+    this.customSession = session;
+    this.customMeta = metadata;
+    this.customInputName = session.inputNames[0];
+    this.customOutputName = session.outputNames[0];
+    return metadata;
+  }
+
+  async tryLoadCustomClassifierFromUrl(baseDir = "models") {
+    try {
+      const metaRes = await fetch(`${baseDir}/metadata.json`, { cache: "no-cache" });
+      if (!metaRes.ok) return null;
+      const meta = await metaRes.json();
+      const onnxFile = meta.onnx_file || "lsl_classifier.onnx";
+      const onnxRes = await fetch(`${baseDir}/${onnxFile}`, { cache: "no-cache" });
+      if (!onnxRes.ok) return null;
+      const onnxBytes = new Uint8Array(await onnxRes.arrayBuffer());
+      return await this.loadCustomClassifier(onnxBytes, meta);
+    } catch {
+      return null;
+    }
+  }
+
+  async clearCustomClassifier() {
+    if (this.customSession) {
+      await this.customSession.release?.();
+    }
+    this.customSession = null;
+    this.customMeta = null;
+    this.customInputName = null;
+    this.customOutputName = null;
   }
 
   async recognizeImageData(
@@ -624,8 +708,9 @@ export class WebGestureRecognizer {
         world_hand: new ort.Tensor("float32", this.embedWorldBuf, [1, NUM_LANDMARKS, 3]),
       });
       const embeddingTensor = embOut[this.outputNames.embedding];
+      const embeddingCopy = Float32Array.from(embeddingTensor.data);
 
-      // Stage 4: Canned gesture classifier
+      // Stage 4a: Built-in MediaPipe canned gesture classifier
       const clsOut = await this.sessions.classifier.run({
         [this.inputNames.classifier]: embeddingTensor,
       });
@@ -635,12 +720,47 @@ export class WebGestureRecognizer {
         minGestureConfidence
       );
 
+      // Stage 4b: Optional custom trained LSL ONNX classifier (192-d feature vector)
+      let customGesture = null;
+      let customGestureDisplay = null;
+      let customGestureScore = 0;
+      let customAllScores = null;
+
+      if (this.customSession && this.customMeta) {
+        const feat192 = buildFeatureVector192(embeddingCopy, worldLandmarks, handednessRight);
+        const customOut = await this.customSession.run({
+          [this.customInputName]: new ort.Tensor("float32", feat192, [1, FEATURE_DIM_192]),
+        });
+        const probs = customOut[this.customOutputName].data;
+        const labels = this.customMeta.labels;
+        const displayMap = this.customMeta.display_names || {};
+
+        let bestIdx = 0;
+        customAllScores = {};
+        for (let i = 0; i < labels.length; i++) {
+          customAllScores[labels[i]] = probs[i];
+          if (probs[i] > probs[bestIdx]) bestIdx = i;
+        }
+        customGestureScore = probs[bestIdx];
+        if (customGestureScore >= minGestureConfidence) {
+          customGesture = labels[bestIdx];
+          customGestureDisplay = displayMap[customGesture] || customGesture;
+        } else {
+          customGesture = "None";
+          customGestureDisplay = "No Match";
+        }
+      }
+
       const roiCornersPx = cropCorners.map(([cx, cy]) => cropToFrame.transformPoint(cx, cy));
 
       results.push({
         gesture,
         gestureScore,
         allGestureScores,
+        customGesture,
+        customGestureDisplay,
+        customGestureScore,
+        customAllScores,
         handedness: handednessRight > 0.5 ? "Right" : "Left",
         handednessRightScore: handednessRight,
         presence,
@@ -648,7 +768,7 @@ export class WebGestureRecognizer {
         landmarksNorm,
         landmarksPx,
         worldLandmarks,
-        embedding: Float32Array.from(embeddingTensor.data),
+        embedding: embeddingCopy,
         roiCornersPx,
       });
     }

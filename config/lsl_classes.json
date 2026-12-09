@@ -1,0 +1,21 @@
+{
+  "name": "Lao Sign Language Starter Set (ພາສາມືລາວ)",
+  "version": "1.0",
+  "description": "Starter Lao Sign Language (LSL) consonants and core daily signs for CRISP-ML data collection, training, and real-time browser/desktop inference.",
+  "classes": [
+    { "id": "lsl_ko", "lao": "ກ", "roman": "Ko", "english": "Consonant Ko (ກ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_kho_high", "lao": "ຂ", "roman": "Kho", "english": "Consonant Kho (ຂ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_kho_low", "lao": "ຄ", "roman": "Kho", "english": "Consonant Kho (ຄ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_ngo", "lao": "ງ", "roman": "Ngo", "english": "Consonant Ngo (ງ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_cho", "lao": "ຈ", "roman": "Cho", "english": "Consonant Cho (ຈ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_so", "lao": "ສ", "roman": "So", "english": "Consonant So (ສ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_nyo", "lao": "ຍ", "roman": "Nyo", "english": "Consonant Nyo (ຍ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_do", "lao": "ດ", "roman": "Do", "english": "Consonant Do (ດ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_to", "lao": "ຕ", "roman": "To", "english": "Consonant To (ຕ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_no", "lao": "ນ", "roman": "No", "english": "Consonant No (ນ)", "category": "ພະຍັນຊະນະ (Consonant)" },
+    { "id": "lsl_sabaidee", "lao": "ສະບາຍດີ", "roman": "Sabaidee", "english": "Hello", "category": "ຄຳສັບພື້ນຖານ (Daily Word)" },
+    { "id": "lsl_khopchai", "lao": "ຂອບໃຈ", "roman": "Khopchai", "english": "Thank You", "category": "ຄຳສັບພື້ນຖານ (Daily Word)" },
+    { "id": "lsl_dee", "lao": "ດີ", "roman": "Dee", "english": "Good / Yes", "category": "ຄຳສັບພື້ນຖານ (Daily Word)" },
+    { "id": "lsl_hak", "lao": "ຮັກ", "roman": "Hak", "english": "Love / I Love You", "category": "ຄຳສັບພື້ນຖານ (Daily Word)" }
+  ]
+}

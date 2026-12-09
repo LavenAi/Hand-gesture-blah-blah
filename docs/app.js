@@ -1,5 +1,6 @@
 import { soundCues } from "./audio.js";
-import { LearnSession, RPS_MOVES, ReflexGame, RpsGame, detectRpsMove } from "./games.js";
+import { LslDatasetCollector } from "./collector.js";
+import { LearnSession, ReflexGame, RpsGame, detectRpsMove } from "./games.js";
 import {
   DEFAULT_HF_BASE_URL,
   GESTURE_LABELS,
@@ -71,9 +72,31 @@ const els = {
   sampleStrip: document.getElementById("sample-strip"),
 
   // Mode Panes
+  paneCollect: document.getElementById("pane-collect"),
   paneLearn: document.getElementById("pane-learn"),
   paneArcade: document.getElementById("pane-arcade"),
   paneSandbox: document.getElementById("pane-sandbox"),
+
+  // Collect LSL Mode
+  collectTotalBadge: document.getElementById("collect-total-badge"),
+  inputSignerId: document.getElementById("input-signer-id"),
+  selectLslClass: document.getElementById("select-lsl-class"),
+  btnCaptureOne: document.getElementById("btn-capture-one"),
+  btnCaptureBurst: document.getElementById("btn-capture-burst"),
+  btnCollectUndo: document.getElementById("btn-collect-undo"),
+  btnCollectClearClass: document.getElementById("btn-collect-clear-class"),
+  chkCollectPreview: document.getElementById("chk-collect-preview"),
+  collectPreviewBox: document.getElementById("collect-preview-box"),
+  collectPreviewPred: document.getElementById("collect-preview-pred"),
+  collectPreviewScore: document.getElementById("collect-preview-score"),
+  inputNewLao: document.getElementById("input-new-lao"),
+  inputNewRoman: document.getElementById("input-new-roman"),
+  btnAddClass: document.getElementById("btn-add-class"),
+  classCountList: document.getElementById("class-count-list"),
+  btnExportDataset: document.getElementById("btn-export-dataset"),
+  btnImportDataset: document.getElementById("btn-import-dataset"),
+  btnCollectClearAll: document.getElementById("btn-collect-clear-all"),
+  datasetFileInput: document.getElementById("dataset-file-input"),
 
   // Learn Mode
   btnLearnReset: document.getElementById("btn-learn-reset"),
@@ -124,12 +147,15 @@ const els = {
   btnRpsReset: document.getElementById("btn-rps-reset"),
 
   // Sandbox Mode
+  sandboxPanelTitle: document.getElementById("sandbox-panel-title"),
   handTabs: document.getElementById("hand-tabs"),
   gestureEmoji: document.getElementById("gesture-emoji"),
   gestureName: document.getElementById("gesture-name"),
   gestureMeta: document.getElementById("gesture-meta"),
   gestureScorePill: document.getElementById("gesture-score-pill"),
   scoreList: document.getElementById("score-list"),
+  selectClassifierHead: document.getElementById("select-classifier-head"),
+  customModelBadge: document.getElementById("custom-model-badge"),
   rangeMaxHands: document.getElementById("range-max-hands"),
   outMaxHands: document.getElementById("out-max-hands"),
   rangeDetConf: document.getElementById("range-det-conf"),
@@ -144,14 +170,16 @@ const captureCanvas = document.createElement("canvas");
 const captureCtx = captureCanvas.getContext("2d", { willReadFrequently: true });
 
 const recognizer = new WebGestureRecognizer();
+const collector = new LslDatasetCollector();
 const learn = new LearnSession({ holdMs: 650 });
 const reflex = new ReflexGame({ durationMs: 45000, holdMs: 320 });
 const rps = new RpsGame();
 
 const state = {
   ready: false,
-  mode: "learn", // learn | arcade | sandbox
+  mode: "learn", // collect | learn | arcade | sandbox
   arcadeSub: "reflex", // reflex | rps
+  classifierHead: "mediapipe", // mediapipe | custom
   cameraActive: false,
   mediaStream: null,
   rafId: null,
@@ -195,16 +223,30 @@ function setStatus(kind, text) {
  * UI Builders
  * ========================================================================== */
 
+function getActiveSandboxLabels() {
+  if (state.classifierHead === "custom" && recognizer.customMeta) {
+    const displayMap = recognizer.customMeta.display_names || {};
+    return recognizer.customMeta.labels.map((lbl) => ({
+      key: lbl,
+      label: displayMap[lbl] || lbl,
+    }));
+  }
+  return GESTURE_LABELS.map((lbl) => ({
+    key: lbl,
+    label: GESTURE_META[lbl]?.label || lbl,
+  }));
+}
+
 function buildScoreRows() {
   els.scoreList.innerHTML = "";
-  for (const label of GESTURE_LABELS) {
+  for (const item of getActiveSandboxLabels()) {
     const row = document.createElement("div");
     row.className = "score-row";
-    row.dataset.label = label;
+    row.dataset.label = item.key;
 
     const name = document.createElement("span");
     name.className = "score-label";
-    name.textContent = GESTURE_META[label]?.label || label;
+    name.textContent = item.label;
 
     const track = document.createElement("div");
     track.className = "score-bar-track";
@@ -270,6 +312,69 @@ function buildSignPicker() {
     });
     els.signPickerGrid.appendChild(btn);
   });
+}
+
+function renderCollectorUi() {
+  els.inputSignerId.value = collector.signerId;
+  els.collectTotalBadge.textContent = `${collector.samples.length} sample${
+    collector.samples.length === 1 ? "" : "s"
+  }`;
+
+  // Sync select options
+  els.selectLslClass.innerHTML = "";
+  for (const cls of collector.classes) {
+    const opt = document.createElement("option");
+    opt.value = cls.id;
+    opt.textContent = cls.display;
+    if (cls.id === collector.activeClassId) opt.selected = true;
+    els.selectLslClass.appendChild(opt);
+  }
+
+  // Burst button state
+  if (collector.burstRemaining > 0) {
+    const done = collector.burstTotal - collector.burstRemaining;
+    els.btnCaptureBurst.textContent = `Recording ${done}/${collector.burstTotal}…`;
+    els.btnCaptureBurst.classList.add("btn-danger");
+  } else {
+    els.btnCaptureBurst.textContent = "Record Burst (30)";
+    els.btnCaptureBurst.classList.remove("btn-danger");
+  }
+
+  // Per-class balance list (target 30 samples per class)
+  const counts = collector.getClassCounts();
+  els.classCountList.innerHTML = "";
+  for (const cls of collector.classes) {
+    const count = counts.get(cls.id) || 0;
+    const row = document.createElement("div");
+    row.className = `class-count-row${cls.id === collector.activeClassId ? " active" : ""}`;
+    row.dataset.classId = cls.id;
+
+    const name = document.createElement("span");
+    name.className = "class-count-name";
+    name.textContent = cls.display;
+
+    const bar = document.createElement("div");
+    bar.className = "class-count-bar";
+    const fill = document.createElement("div");
+    fill.className = "class-count-bar-fill";
+    fill.style.width = `${Math.min(100, (count / 30) * 100)}%`;
+    bar.appendChild(fill);
+
+    const num = document.createElement("span");
+    num.className = "class-count-num";
+    num.textContent = `${count}/30`;
+
+    row.append(name, bar, num);
+    row.addEventListener("click", () => {
+      collector.setActiveClass(cls.id);
+      renderCollectorUi();
+    });
+    els.classCountList.appendChild(row);
+  }
+
+  els.btnExportDataset.disabled = collector.samples.length === 0;
+  els.btnCollectUndo.disabled = collector.samples.length === 0;
+  els.collectPreviewBox.hidden = !collector.livePreview;
 }
 
 function setActiveSampleButton(sampleId) {
@@ -342,8 +447,14 @@ function renderCanvas(sourceImageData, hands) {
       ctx.restore();
     }
 
-    // Show clean gesture badge on canvas in Sandbox mode (or when gesture is recognized)
-    if (state.mode === "sandbox" || hand.gesture !== "None") {
+    // Choose badge label depending on active mode / classifier head
+    const useCustom = state.mode === "sandbox" && state.classifierHead === "custom" && hand.customGesture;
+    const badgeLabel = useCustom
+      ? hand.customGestureDisplay
+      : GESTURE_META[hand.gesture]?.label || hand.gesture;
+    const badgeScore = useCustom ? hand.customGestureScore : hand.gestureScore;
+
+    if (state.mode === "sandbox" || useCustom || hand.gesture !== "None") {
       let minX = Infinity;
       let minY = Infinity;
       for (const [x, y] of hand.landmarksPx) {
@@ -351,10 +462,7 @@ function renderCanvas(sourceImageData, hands) {
         if (y < minY) minY = y;
       }
 
-      const displayName = GESTURE_META[hand.gesture]?.label || hand.gesture;
-      const badgeText = `${hand.handedness} · ${displayName} (${Math.round(
-        hand.gestureScore * 100
-      )}%)`;
+      const badgeText = `${hand.handedness} · ${badgeLabel} (${Math.round(badgeScore * 100)}%)`;
       const fontSize = Math.round(13 * scaleFactor);
       ctx.save();
       ctx.font = `600 ${fontSize}px "Instrument Sans", sans-serif`;
@@ -457,7 +565,6 @@ function renderLearnEvaluation(res) {
     els.coachFeedback.textContent = res.evaluation.hint;
   }
 
-  // Stage bottom hold meter
   els.stageHoldTrack.hidden = false;
   els.stageHoldFill.style.width = `${pct}%`;
   els.stageHud.hidden = !state.cameraActive;
@@ -579,6 +686,11 @@ function renderRpsUi(liveMove = null) {
 }
 
 function updateSandboxInspector(hands) {
+  const useCustom = state.classifierHead === "custom" && Boolean(recognizer.customMeta);
+  els.sandboxPanelTitle.textContent = useCustom
+    ? "Detected Lao Sign (Custom ONNX)"
+    : "Detected Gesture (MediaPipe)";
+
   if (hands.length === 0) {
     els.handTabs.hidden = true;
     els.gestureEmoji.textContent = "—";
@@ -616,31 +728,94 @@ function updateSandboxInspector(hands) {
   }
 
   const hand = hands[state.selectedHandIdx];
-  const meta = GESTURE_META[hand.gesture] || { label: hand.gesture, emoji: "✋" };
-  els.gestureEmoji.textContent = meta.emoji;
-  els.gestureName.textContent = meta.label;
+  if (useCustom && hand.customAllScores) {
+    els.gestureEmoji.textContent = "🇱🇦";
+    els.gestureName.textContent = hand.customGestureDisplay || "No Match";
+    els.gestureScorePill.textContent = `${Math.round(hand.customGestureScore * 100)}%`;
+  } else {
+    const meta = GESTURE_META[hand.gesture] || { label: hand.gesture, emoji: "✋" };
+    els.gestureEmoji.textContent = meta.emoji;
+    els.gestureName.textContent = meta.label;
+    els.gestureScorePill.textContent = `${Math.round(hand.gestureScore * 100)}%`;
+  }
+
   els.gestureMeta.textContent = `${hand.handedness} hand · presence ${(
     hand.presence * 100
   ).toFixed(0)}% · wrist (${hand.landmarksNorm[0][0].toFixed(2)}, ${hand.landmarksNorm[0][1].toFixed(
     2
   )})`;
-  els.gestureScorePill.textContent = `${Math.round(hand.gestureScore * 100)}%`;
+
+  const scoresSource = useCustom && hand.customAllScores ? hand.customAllScores : hand.allGestureScores;
+  const topKey = useCustom ? hand.customGesture : hand.gesture;
 
   for (const row of els.scoreList.querySelectorAll(".score-row")) {
-    const label = row.dataset.label;
-    const score = hand.allGestureScores[label] ?? 0;
+    const key = row.dataset.label;
+    const score = scoresSource[key] ?? 0;
     const pct = Math.round(score * 100);
-    row.classList.toggle("is-top", label === hand.gesture);
+    row.classList.toggle("is-top", key === topKey);
     row.querySelector(".score-bar-fill").style.width = `${(score * 100).toFixed(1)}%`;
     row.querySelector(".score-value").textContent = `${pct}%`;
   }
+}
+
+function updateCollectorFrame(hands) {
+  const hand = hands[0] || null;
+
+  // Handle burst recording on webcam frames
+  if (collector.burstRemaining > 0 && hand) {
+    collector.recordHand(hand);
+    collector.burstRemaining -= 1;
+    if (collector.burstRemaining === 0) {
+      soundCues.success();
+    }
+    renderCollectorUi();
+  }
+
+  // Handle live in-browser cosine k-NN preview
+  if (collector.livePreview) {
+    const pred = collector.predictLiveKnn(hand);
+    if (pred) {
+      els.collectPreviewPred.textContent = pred.displayName;
+      els.collectPreviewScore.textContent = `${Math.round(pred.confidence * 100)}%`;
+    } else {
+      els.collectPreviewPred.textContent = hand
+        ? "Record ≥ 2 signs to test"
+        : "Show a hand to test";
+      els.collectPreviewScore.textContent = "—";
+    }
+  }
+
+  // Stage HUD for Collect mode
+  if (collector.burstRemaining > 0) {
+    const done = collector.burstTotal - collector.burstRemaining;
+    const cls = collector.getActiveClass();
+    els.stageHud.hidden = false;
+    els.stageHudLeft.textContent = `Recording ${cls.display}`;
+    els.stageHudRight.textContent = `${done} / ${collector.burstTotal}`;
+    els.stageHoldTrack.hidden = false;
+    els.stageHoldFill.style.width = `${(done / collector.burstTotal) * 100}%`;
+  } else if (collector.livePreview && hand) {
+    const pred = collector.predictLiveKnn(hand);
+    els.stageHud.hidden = !pred;
+    if (pred) {
+      els.stageHudLeft.textContent = `Live LSL Preview: ${pred.displayName}`;
+      els.stageHudRight.textContent = `${Math.round(pred.confidence * 100)}% k-NN`;
+    }
+    els.stageHoldTrack.hidden = true;
+  } else {
+    els.stageHud.hidden = true;
+    els.stageHoldTrack.hidden = true;
+  }
+  els.stageCenterBanner.hidden = true;
 }
 
 function evaluateActiveMode(hands, dtMs, nowMs, { isStatic = false } = {}) {
   els.statHands.textContent = String(hands.length);
   updateSandboxInspector(hands);
 
-  if (state.mode === "learn") {
+  if (state.mode === "collect") {
+    updateCollectorFrame(hands);
+  } else if (state.mode === "learn") {
     const res = learn.update(hands, dtMs, { isStatic });
     renderLearnEvaluation(res);
   } else if (state.mode === "arcade") {
@@ -667,7 +842,7 @@ function evaluateActiveMode(hands, dtMs, nowMs, { isStatic = false } = {}) {
 }
 
 /* ============================================================================
- * Mode Switching & Timer Heartbeat (keeps countdowns smooth even without webcam)
+ * Mode Switching & Timer Heartbeat
  * ========================================================================== */
 
 function ensureTimerLoop() {
@@ -706,15 +881,21 @@ function setMode(mode) {
   if (mode !== "arcade" && reflex.phase === "playing") {
     reflex.stop();
   }
+  if (mode !== "collect" && collector.burstRemaining > 0) {
+    collector.stopBurst();
+  }
 
   for (const tab of els.modeTabs) {
     tab.classList.toggle("active", tab.dataset.mode === mode);
   }
+  els.paneCollect.hidden = mode !== "collect";
   els.paneLearn.hidden = mode !== "learn";
   els.paneArcade.hidden = mode !== "arcade";
   els.paneSandbox.hidden = mode !== "sandbox";
 
-  if (mode === "learn") {
+  if (mode === "collect") {
+    renderCollectorUi();
+  } else if (mode === "learn") {
     renderLearnTarget();
   } else if (mode === "arcade") {
     renderReflexUi();
@@ -828,6 +1009,7 @@ function stopCamera() {
   if (!state.cameraActive) return;
   state.cameraActive = false;
   clearTimeout(state.autoAdvanceTimer);
+  collector.stopBurst();
   if (state.rafId !== null) {
     cancelAnimationFrame(state.rafId);
     state.rafId = null;
@@ -965,7 +1147,7 @@ async function switchBackend(provider) {
     await recognizer.initSessions(provider);
     state.ready = true;
     els.statBackend.textContent = provider.toUpperCase();
-    setStatus("ready", `4 models ready · ${provider.toUpperCase()}`);
+    setStatus("ready", `Models ready · ${provider.toUpperCase()}`);
     els.loadOverlay.hidden = true;
     if (wasCamera) {
       await startCamera();
@@ -978,7 +1160,7 @@ async function switchBackend(provider) {
     await recognizer.initSessions("wasm");
     state.ready = true;
     els.statBackend.textContent = "WASM";
-    setStatus("ready", "4 models ready · WASM");
+    setStatus("ready", "Models ready · WASM");
     els.loadOverlay.hidden = true;
   }
 }
@@ -1037,6 +1219,106 @@ function wireEvents() {
       }
     });
   }
+
+  // Collect LSL Mode controls
+  els.inputSignerId.addEventListener("change", (e) => {
+    collector.setSignerId(e.target.value);
+  });
+
+  els.selectLslClass.addEventListener("change", (e) => {
+    collector.setActiveClass(e.target.value);
+    renderCollectorUi();
+  });
+
+  els.btnAddClass.addEventListener("click", () => {
+    const addedId = collector.addCustomClass(els.inputNewLao.value, els.inputNewRoman.value);
+    if (addedId) {
+      els.inputNewLao.value = "";
+      els.inputNewRoman.value = "";
+      renderCollectorUi();
+    }
+  });
+
+  els.btnCaptureOne.addEventListener("click", () => {
+    clearError();
+    const hand = state.lastHands[0];
+    if (!hand) {
+      showError("No hand detected in the viewport — show a hand first before capturing.");
+      return;
+    }
+    collector.recordHand(hand);
+    soundCues.tick();
+    renderCollectorUi();
+    updateCollectorFrame(state.lastHands);
+  });
+
+  els.btnCaptureBurst.addEventListener("click", () => {
+    clearError();
+    if (collector.burstRemaining > 0) {
+      collector.stopBurst();
+      renderCollectorUi();
+      return;
+    }
+    if (!state.cameraActive) {
+      showError("Start Camera first to record a 30-frame live burst (or use Capture 1 Frame on images).");
+      return;
+    }
+    collector.startBurst(30);
+    soundCues.tick();
+    renderCollectorUi();
+  });
+
+  els.btnCollectUndo.addEventListener("click", () => {
+    collector.undoLast();
+    renderCollectorUi();
+    updateCollectorFrame(state.lastHands);
+  });
+
+  els.btnCollectClearClass.addEventListener("click", () => {
+    collector.clearClass(collector.activeClassId);
+    renderCollectorUi();
+    updateCollectorFrame(state.lastHands);
+  });
+
+  els.btnCollectClearAll.addEventListener("click", () => {
+    collector.clearAll();
+    renderCollectorUi();
+    updateCollectorFrame(state.lastHands);
+  });
+
+  els.chkCollectPreview.addEventListener("change", (e) => {
+    collector.livePreview = e.target.checked;
+    renderCollectorUi();
+    updateCollectorFrame(state.lastHands);
+  });
+
+  els.btnExportDataset.addEventListener("click", () => {
+    const payload = collector.exportPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `lsl_dataset_${collector.signerId}_${payload.total_samples}samples.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  els.btnImportDataset.addEventListener("click", () => els.datasetFileInput.click());
+  els.datasetFileInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      const added = collector.importPayload(payload);
+      clearError();
+      renderCollectorUi();
+      if (added === 0) showError("No valid LSL samples found in that JSON file.");
+    } catch (err) {
+      showError(`Failed to import JSON: ${err.message}`);
+    } finally {
+      e.target.value = "";
+    }
+  });
 
   // Learn Mode controls
   els.btnLearnPrev.addEventListener("click", () => {
@@ -1103,7 +1385,16 @@ function wireEvents() {
     renderRpsUi(detectRpsMove(state.lastHands));
   });
 
-  // Sandbox Settings
+  // Sandbox Classifier Head & Settings
+  els.selectClassifierHead.addEventListener("change", (e) => {
+    state.classifierHead = e.target.value;
+    buildScoreRows();
+    if (state.lastFrameImageData) {
+      renderCanvas(state.lastFrameImageData, state.lastHands);
+      updateSandboxInspector(state.lastHands);
+    }
+  });
+
   const onParamChange = () => {
     els.outMaxHands.textContent = els.rangeMaxHands.value;
     els.outDetConf.textContent = Number(els.rangeDetConf.value).toFixed(2);
@@ -1129,6 +1420,7 @@ async function bootstrap() {
   buildScoreRows();
   buildSampleButtons();
   buildSignPicker();
+  renderCollectorUi();
   renderLearnTarget();
   renderReflexUi();
   renderRpsUi();
@@ -1149,7 +1441,7 @@ async function bootstrap() {
     ? "../models/mediapipe-gesture-recognizer/onnx"
     : DEFAULT_HF_BASE_URL;
 
-  setStatus("loading", "Loading 4 ONNX models…");
+  setStatus("loading", "Loading ONNX models…");
   els.loadOverlay.hidden = false;
 
   try {
@@ -1172,10 +1464,27 @@ async function bootstrap() {
       },
     });
 
+    // Auto-detect deployed custom trained LSL ONNX classifier in docs/models/
+    const customMeta = await recognizer.tryLoadCustomClassifierFromUrl("models");
+    if (customMeta) {
+      const customOpt = els.selectClassifierHead.querySelector('option[value="custom"]');
+      if (customOpt) {
+        customOpt.disabled = false;
+        customOpt.textContent = `Custom LSL ONNX (${customMeta.labels.length} classes)`;
+      }
+      const acc = customMeta.metrics?.test_accuracy
+        ? ` · Test Acc ${(customMeta.metrics.test_accuracy * 100).toFixed(1)}%`
+        : "";
+      els.customModelBadge.dataset.active = "true";
+      els.customModelBadge.textContent = `Loaded: ${customMeta.labels.length} LSL classes${acc}`;
+    }
+
     state.ready = true;
     els.loadOverlay.hidden = true;
     els.btnCamera.disabled = false;
     els.btnUpload.disabled = false;
+    els.btnCaptureOne.disabled = false;
+    els.btnCaptureBurst.disabled = false;
     els.selectBackend.disabled = false;
     els.btnReflexStart.disabled = false;
     els.btnRpsPlay.disabled = false;
@@ -1185,9 +1494,11 @@ async function bootstrap() {
     }
 
     els.statBackend.textContent = "WASM";
-    setStatus("ready", "4 models ready · WASM");
+    setStatus(
+      "ready",
+      customMeta ? "4 + 1 custom LSL ONNX ready" : "4 models ready · WASM"
+    );
 
-    // Demonstrate immediately with the Victory sample (matches ASL V!)
     await loadSample(SAMPLES[0]);
   } catch (err) {
     els.loadOverlay.hidden = true;
